@@ -1,4 +1,8 @@
 import React, { useState, useEffect } from "react";
+import {
+  LOCALIDADES_VALPARAISO,
+  buscarEstacionMasCercana,
+} from "./MapaInteractivo";
 
 export default function DashboardPredictor({
   estaciones,
@@ -15,37 +19,49 @@ export default function DashboardPredictor({
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState(null);
 
-  // Actualizar automáticamente los 3 valores tanto al elegir estación como al fijar pin
+  // Actualizar variables meteorológicas cada vez que cambia la ciudad/pueblo en el mapa o el menú
   useEffect(() => {
     if (!seleccionActual) return;
     setResultado(null);
     setError(null);
 
-    if (
-      seleccionActual.tipo === "estacion" ||
-      seleccionActual.tipo === "pin"
-    ) {
-      setDatos({
-        viento: seleccionActual.viento,
-        humedad: seleccionActual.humedad,
-        temperatura: seleccionActual.temperatura,
-      });
-    }
+    setDatos({
+      viento: seleccionActual.viento,
+      humedad: seleccionActual.humedad,
+      temperatura: seleccionActual.temperatura,
+    });
   }, [seleccionActual]);
 
   const manejarCambioSelect = (e) => {
-    const nombreZona = e.target.value;
-    if (!nombreZona) {
+    const nombreLocalidad = e.target.value;
+    if (!nombreLocalidad) {
       onSeleccionEstacion(null);
       return;
     }
-    const encontrada = estaciones.find((item) => item.zona === nombreZona);
-    if (encontrada) {
-      onSeleccionEstacion({
-        tipo: "estacion",
-        ...encontrada,
-      });
-    }
+
+    const loc = LOCALIDADES_VALPARAISO.find(
+      (item) => item.nombre === nombreLocalidad
+    );
+    if (!loc) return;
+
+    const resultadoEstacion = buscarEstacionMasCercana(
+      loc.lat,
+      loc.lng,
+      estaciones
+    );
+    if (!resultadoEstacion) return;
+
+    onSeleccionEstacion({
+      tipo: "localidad",
+      localidad: loc.nombre,
+      estacionCercana: resultadoEstacion.estacion.zona,
+      distanciaKm: resultadoEstacion.distanciaKm,
+      temperatura: resultadoEstacion.estacion.temperatura,
+      humedad: resultadoEstacion.estacion.humedad,
+      viento: resultadoEstacion.estacion.viento,
+      pinLatitud: loc.lat,
+      pinLongitud: loc.lng,
+    });
   };
 
   const manejarCambioInput = (e) => {
@@ -55,12 +71,12 @@ export default function DashboardPredictor({
     });
   };
 
-  const zonaFinal = seleccionActual ? seleccionActual.zona : "";
+  const zonaFinal = seleccionActual ? seleccionActual.localidad : "";
 
   const evaluarRiesgo = async () => {
     if (!zonaFinal) {
       setError(
-        "Selecciona una estación de Valparaíso o haz clic en el mapa."
+        "Selecciona una ciudad/pueblo de Valparaíso o haz clic en el mapa."
       );
       return;
     }
@@ -74,7 +90,7 @@ export default function DashboardPredictor({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          zona: zonaFinal,
+          zona: `${zonaFinal} (Est. ${seleccionActual.estacionCercana})`,
           temperatura: datos.temperatura,
           humedad: datos.humedad,
           viento: datos.viento,
@@ -126,10 +142,10 @@ export default function DashboardPredictor({
             fontSize: "0.92rem",
           }}
         >
-          Cargar Estación Meteorológica (Región de Valparaíso):
+          Seleccionar Ciudad o Pueblo (Región de Valparaíso):
         </label>
         <select
-          value={seleccionActual ? seleccionActual.zona : ""}
+          value={seleccionActual ? seleccionActual.localidad : ""}
           onChange={manejarCambioSelect}
           style={{
             width: "100%",
@@ -141,33 +157,38 @@ export default function DashboardPredictor({
           }}
         >
           <option value="">
-            {estaciones.length > 0
-              ? "-- Selecciona una estación oficial (17 disponibles) --"
-              : "-- Cargando estaciones de Valparaíso... --"}
+            -- Selecciona una ciudad o pueblo ({LOCALIDADES_VALPARAISO.length}{" "}
+            disponibles) --
           </option>
-          {estaciones.map((est) => (
-            <option key={est.id} value={est.zona}>
-              {est.zona} ({est.temperatura}°C | {est.humedad}% HR | {est.viento}{" "}
-              m/s)
-            </option>
-          ))}
+          {[...LOCALIDADES_VALPARAISO]
+            .sort((a, b) => a.nombre.localeCompare(b.nombre))
+            .map((loc) => (
+              <option key={loc.nombre} value={loc.nombre}>
+                {loc.nombre}
+              </option>
+            ))}
         </select>
       </div>
 
-      <p
+      <div
         style={{
           fontSize: "0.95rem",
           marginBottom: "16px",
           textAlign: "center",
         }}
       >
-        <strong>Zona a Evaluar:</strong>{" "}
-        {zonaFinal
-          ? seleccionActual.tipo === "pin"
-            ? `${zonaFinal} (más cercana a ${seleccionActual.distanciaKm.toFixed(1)} km)`
-            : zonaFinal
-          : "Ninguna (selecciona estación o haz clic en el mapa)"}
-      </p>
+        <p style={{ margin: "0 0 4px 0" }}>
+          <strong>Zona a Evaluar:</strong>{" "}
+          {zonaFinal || "Ninguna (selecciona localidad o haz clic en el mapa)"}
+        </p>
+        {seleccionActual && (
+          <small style={{ color: "#4b5563" }}>
+            Datos meteorológicos de estación cercana:{" "}
+            <strong>{seleccionActual.estacionCercana}</strong> (
+            {seleccionActual.distanciaKm.toFixed(1)} km)
+          </small>
+        )}
+      </div>
 
       {/* Inputs apilados verticalmente con nombres completos */}
       <div
@@ -176,7 +197,7 @@ export default function DashboardPredictor({
           flexDirection: "column",
           gap: "12px",
           marginBottom: "20px",
-          maxWidth: "230px",
+          maxWidth: "240px",
         }}
       >
         <div>
