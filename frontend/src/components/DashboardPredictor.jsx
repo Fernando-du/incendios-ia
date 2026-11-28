@@ -1,69 +1,62 @@
 import React, { useState, useEffect } from "react";
 
-export default function DashboardPredictor({ zonaSeleccionada }) {
-  const [estacionesReales, setEstacionesReales] = useState([]);
-  const [estacionActiva, setEstacionActiva] = useState("");
-
+export default function DashboardPredictor({
+  estaciones,
+  seleccionActual,
+  onSeleccionEstacion,
+}) {
   const [datos, setDatos] = useState({
-    temperatura: 30,
-    humedad: 40,
-    viento: 25,
-    vegetacion: 60,
-    incendios_historicos: 2,
+    temperatura: 12.5,
+    humedad: 75.0,
+    viento: 1.5,
   });
 
   const [resultado, setResultado] = useState(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState(null);
 
-  // 1. Cargar observaciones reales desde PostgreSQL al iniciar el dashboard
+  // Sincronizar inputs cuando se elige una estación desde el mapa o desde el selector
   useEffect(() => {
-    const cargarEstaciones = async () => {
-      try {
-        const res = await fetch("/api/v1/observaciones/ultimas");
-        if (res.ok) {
-          const lista = await res.json();
-          setEstacionesReales(lista);
-        }
-      } catch (err) {
-        console.error("No se pudieron cargar estaciones desde PostgreSQL:", err);
-      }
-    };
-    cargarEstaciones();
-  }, []);
-
-  // 2. Autocompletar variables reales al seleccionar una estación de la BD
-  const seleccionarEstacionReal = (e) => {
-    const nombreZona = e.target.value;
-    setEstacionActiva(nombreZona);
+    if (!seleccionActual) return;
     setResultado(null);
     setError(null);
 
-    const encontrada = estacionesReales.find((item) => item.zona === nombreZona);
-    if (encontrada) {
+    if (seleccionActual.tipo === "estacion") {
       setDatos({
-        temperatura: encontrada.temperatura,
-        humedad: encontrada.humedad,
-        viento: encontrada.viento,
-        vegetacion: encontrada.vegetacion,
-        incendios_historicos: encontrada.incendios_historicos,
+        temperatura: seleccionActual.temperatura,
+        humedad: seleccionActual.humedad,
+        viento: seleccionActual.viento,
+      });
+    }
+  }, [seleccionActual]);
+
+  const manejarCambioSelect = (e) => {
+    const nombreZona = e.target.value;
+    if (!nombreZona) {
+      onSeleccionEstacion(null);
+      return;
+    }
+    const encontrada = estaciones.find((item) => item.zona === nombreZona);
+    if (encontrada) {
+      onSeleccionEstacion({
+        tipo: "estacion",
+        ...encontrada,
       });
     }
   };
 
-  const manejarCambio = (e) => {
+  const manejarCambioInput = (e) => {
     setDatos({
       ...datos,
       [e.target.name]: parseFloat(e.target.value) || 0,
     });
   };
 
-  // Usar la estación real elegida o el punto marcado en el mapa
-  const zonaFinal = estacionActiva || zonaSeleccionada;
+  const zonaFinal = seleccionActual ? seleccionActual.zona : "";
 
   const evaluarRiesgo = async () => {
     if (!zonaFinal) {
-      setError("Selecciona una estación real de la lista o haz clic en el mapa.");
+      setError("Selecciona una estación de Valparaíso o marca un punto en el mapa.");
       return;
     }
 
@@ -77,14 +70,16 @@ export default function DashboardPredictor({ zonaSeleccionada }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           zona: zonaFinal,
-          ...datos,
+          temperatura: datos.temperatura,
+          humedad: datos.humedad,
+          viento: datos.viento,
         }),
       });
 
       const data = await respuesta.json();
 
       if (!respuesta.ok) {
-        throw new Error(data.detail || "Error al conectar con la API");
+        throw new Error(data.detail || "Error al conectar con la API de Riesgo");
       }
 
       setResultado(data);
@@ -99,103 +94,101 @@ export default function DashboardPredictor({ zonaSeleccionada }) {
     <div
       style={{
         padding: "20px",
-        border: "1px solid #ddd",
+        border: "1px solid #d1d5db",
         borderRadius: "8px",
-        backgroundColor: "#f9f9f9",
+        backgroundColor: "#f9fafb",
       }}
     >
-      <h3>Dashboard Predictivo</h3>
+      <h3 style={{ marginTop: 0, marginBottom: "14px", color: "#111827" }}>
+        Calculadora Meteorológica de Peligro
+      </h3>
 
-      {/* Selector de Estaciones Reales (EMAS + CONAF desde PostgreSQL) */}
-      <div style={{ marginBottom: "15px" }}>
-        <label style={{ display: "block", fontWeight: "bold", marginBottom: "5px" }}>
-          Cargar Datos Reales (Estaciones EMAS / CONAF):
+      {/* Selector de las 17 Estaciones Oficiales de Valparaíso */}
+      <div style={{ marginBottom: "16px" }}>
+        <label
+          style={{
+            display: "block",
+            fontWeight: "600",
+            marginBottom: "6px",
+            fontSize: "0.92rem",
+          }}
+        >
+          Cargar Estación Meteorológica (Región de Valparaíso):
         </label>
         <select
-          value={estacionActiva}
-          onChange={seleccionarEstacionReal}
+          value={
+            seleccionActual && seleccionActual.tipo === "estacion"
+              ? seleccionActual.zona
+              : ""
+          }
+          onChange={manejarCambioSelect}
           style={{
             width: "100%",
-            padding: "8px",
-            borderRadius: "4px",
-            border: "1px solid #ccc",
+            padding: "9px",
+            borderRadius: "6px",
+            border: "1px solid #cbd5e1",
             backgroundColor: "white",
+            fontSize: "0.95rem",
           }}
         >
           <option value="">
-            {estacionesReales.length > 0
-              ? "-- Selecciona una estación con datos reales --"
-              : "-- Sin datos en BD (sube dataset_real_unificado.csv primero) --"}
+            {estaciones.length > 0
+              ? "-- Selecciona una estación oficial (17 disponibles) --"
+              : "-- Cargando estaciones de Valparaíso... --"}
           </option>
-          {estacionesReales.map((est, idx) => (
-            <option key={idx} value={est.zona}>
-              {est.zona} (Temp: {est.temperatura}°C | Hum: {est.humedad}%)
+          {estaciones.map((est) => (
+            <option key={est.id} value={est.zona}>
+              {est.zona} ({est.temperatura}°C | {est.humedad}% HR | {est.viento} m/s)
             </option>
           ))}
         </select>
       </div>
 
-      <p>
+      <p style={{ fontSize: "0.95rem", marginBottom: "16px" }}>
         <strong>Zona a Evaluar:</strong>{" "}
-        {zonaFinal || "Ninguna (elige estación o clic en mapa)"}
+        {zonaFinal || "Ninguna (selecciona estación o haz clic en el mapa)"}
       </p>
 
+      {/* Los 3 predictores físicos del modelo SVC */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "1fr 1fr",
-          gap: "15px",
+          gridTemplateColumns: "1fr 1fr 1fr",
+          gap: "12px",
           marginBottom: "20px",
         }}
       >
         <div>
-          <label>Temperatura (°C): </label>
+          <label style={labelInputStyle}>Temp. Media (°C)</label>
           <input
             type="number"
+            step="0.1"
             name="temperatura"
             value={datos.temperatura}
-            onChange={manejarCambio}
-            style={{ width: "100%" }}
+            onChange={manejarCambioInput}
+            style={inputStyle}
           />
         </div>
         <div>
-          <label>Humedad (%): </label>
+          <label style={labelInputStyle}>Humedad Rel. (%)</label>
           <input
             type="number"
+            step="0.1"
             name="humedad"
             value={datos.humedad}
-            onChange={manejarCambio}
-            style={{ width: "100%" }}
+            onChange={manejarCambioInput}
+            style={inputStyle}
           />
         </div>
         <div>
-          <label>Viento (km/h): </label>
+          <label style={labelInputStyle}>Viento (m/s)</label>
           <input
             type="number"
+            step="0.1"
             name="viento"
             value={datos.viento}
-            onChange={manejarCambio}
-            style={{ width: "100%" }}
-          />
-        </div>
-        <div>
-          <label>Vegetación seca (%): </label>
-          <input
-            type="number"
-            name="vegetacion"
-            value={datos.vegetacion}
-            onChange={manejarCambio}
-            style={{ width: "100%" }}
-          />
-        </div>
-        <div style={{ gridColumn: "span 2" }}>
-          <label>Incendios Históricos: </label>
-          <input
-            type="number"
-            name="incendios_historicos"
-            value={datos.incendios_historicos}
-            onChange={manejarCambio}
-            style={{ width: "100%" }}
+            onChange={manejarCambioInput}
+            style={inputStyle}
           />
         </div>
       </div>
@@ -204,50 +197,80 @@ export default function DashboardPredictor({ zonaSeleccionada }) {
         onClick={evaluarRiesgo}
         disabled={cargando}
         style={{
-          padding: "10px 20px",
-          backgroundColor: "#007bff",
+          padding: "11px 20px",
+          backgroundColor: "#1d4ed8",
           color: "white",
           border: "none",
-          borderRadius: "4px",
+          borderRadius: "6px",
           cursor: "pointer",
           width: "100%",
+          fontWeight: "600",
+          fontSize: "1rem",
         }}
       >
         {cargando ? "Evaluando..." : "Calcular Riesgo"}
       </button>
 
-      {error && <p style={{ color: "red", marginTop: "15px" }}>{error}</p>}
+      {error && (
+        <p style={{ color: "#dc2626", marginTop: "14px", fontWeight: "500" }}>
+          {error}
+        </p>
+      )}
 
       {resultado && (
         <div
           style={{
             marginTop: "20px",
-            padding: "15px",
+            padding: "16px",
             backgroundColor: "white",
-            borderRadius: "4px",
-            borderLeft: `5px solid ${
+            borderRadius: "6px",
+            border: "1px solid #e5e7eb",
+            borderLeft: `6px solid ${
               resultado.riesgo === "ALTO"
-                ? "red"
+                ? "#dc2626"
                 : resultado.riesgo === "MEDIO"
-                ? "orange"
-                : "green"
+                ? "#f59e0b"
+                : "#16a34a"
             }`,
           }}
         >
-          <h4 style={{ margin: "0 0 10px 0" }}>
+          <h4 style={{ margin: "0 0 10px 0", fontSize: "1.15rem" }}>
             Nivel de Riesgo: {resultado.riesgo}
           </h4>
-          <p style={{ margin: "5px 0" }}>
-            <strong>Probabilidades:</strong>
+          <p style={{ margin: "5px 0", fontSize: "0.95rem" }}>
+            <strong>Probabilidades estimadas:</strong>
           </p>
-          <ul style={{ margin: "5px 0 15px 0", paddingLeft: "20px" }}>
-            <li>BAJO: {((resultado.probabilidades.BAJO || 0) * 100).toFixed(1)}%</li>
-            <li>MEDIO: {((resultado.probabilidades.MEDIO || 0) * 100).toFixed(1)}%</li>
-            <li>ALTO: {((resultado.probabilidades.ALTO || 0) * 100).toFixed(1)}%</li>
+          <ul style={{ margin: "6px 0 14px 0", paddingLeft: "20px" }}>
+            <li>
+              BAJO: {((resultado.probabilidades.BAJO || 0) * 100).toFixed(1)}%
+            </li>
+            <li>
+              MEDIO: {((resultado.probabilidades.MEDIO || 0) * 100).toFixed(1)}%
+            </li>
+            <li>
+              ALTO: {((resultado.probabilidades.ALTO || 0) * 100).toFixed(1)}%
+            </li>
           </ul>
-          <small style={{ color: "#666" }}>Modelo: {resultado.modelo}</small>
+          <small style={{ color: "#6b7280" }}>Modelo: {resultado.modelo}</small>
         </div>
       )}
     </div>
   );
 }
+
+const labelInputStyle = {
+  display: "block",
+  fontSize: "0.85rem",
+  fontWeight: "600",
+  marginBottom: "4px",
+  color: "#374151",
+};
+
+const inputStyle = {
+  width: "100%",
+  padding: "8px",
+  borderRadius: "6px",
+  border: "1px solid #cbd5e1",
+  boxSizing: "border-box",
+  fontSize: "0.95rem",
+};

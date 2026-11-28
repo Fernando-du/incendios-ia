@@ -3,48 +3,53 @@ import os
 from pathlib import Path
 
 import joblib
+import pandas as pd
 import psycopg
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 
 BASE_DIR = Path(__file__).resolve().parents[1]
-MODEL_PATH = BASE_DIR / "models" / "modelo_riesgo.joblib"
+MODEL_PATH = BASE_DIR / "models" / "modelo_riesgo_valparaiso.joblib"
+META_PATH = BASE_DIR / "models" / "metadatos_modelo_valparaiso.json"
 DATABASE_URL = os.getenv("DATABASE_URL")
 
 app = FastAPI(
-    title="API de Riesgo de Incendios Forestales",
-    description="Servicio de inferencia IA entrenado con datos reales EMAS / CONAF.",
-    version="1.2.0",
+    title="API de Riesgo de Incendios Forestales - Valparaíso",
+    description="Servicio de inferencia IA (SVC Lineal C=5.0) entrenado con datos reales EMAS / CONAF.",
+    version="2.0.0",
 )
 
 model = None
+metadatos = {}
 
 
 class DatosRiesgo(BaseModel):
     zona: str = Field(
         min_length=1,
         max_length=150,
-        description="Nombre de la zona evaluada",
+        description="Nombre de la estación o coordenadas evaluadas en Valparaíso",
     )
-    temperatura: float = Field(ge=-30, le=60)
-    humedad: float = Field(ge=0, le=100)
-    viento: float = Field(ge=0, le=300)
-    vegetacion: float = Field(ge=0, le=100)
-    incendios_historicos: int = Field(ge=0, le=100000)
+    temperatura: float = Field(ge=-20, le=55, description="Temperatura media (°C)")
+    humedad: float = Field(ge=0, le=100, description="Humedad relativa (%)")
+    viento: float = Field(ge=0, le=100, description="Velocidad del viento (m/s)")
 
 
 @app.on_event("startup")
 def cargar_modelo():
-    global model
+    global model, metadatos
 
     if not MODEL_PATH.exists():
         raise RuntimeError(
             f"No se encontró el modelo: {MODEL_PATH}. "
-            "Ejecuta primero python train_model.py."
+            "Ejecuta primero el notebook entrenamiento_modelo.ipynb."
         )
 
     model = joblib.load(MODEL_PATH)
+
+    if META_PATH.exists():
+        with open(META_PATH, "r", encoding="utf-8") as f:
+            metadatos = json.load(f)
 
 
 @app.get("/health")
@@ -52,6 +57,7 @@ def health():
     return {
         "estado": "ok",
         "modelo_cargado": model is not None,
+        "region": metadatos.get("region", "Valparaíso"),
     }
 
 
@@ -63,13 +69,12 @@ def predecir_riesgo(datos: DatosRiesgo):
             detail="El modelo no está disponible.",
         )
 
-    entrada = [[
-        datos.temperatura,
-        datos.humedad,
-        datos.viento,
-        datos.vegetacion,
-        datos.incendios_historicos,
-    ]]
+    # DataFrame con los nombres exactos de columnas usados en el entrenamiento
+    entrada = pd.DataFrame([{
+        "TEMP_MED": datos.temperatura,
+        "HUMEDAD_REL": datos.humedad,
+        "VEL_VIENTO": datos.viento,
+    }])
 
     try:
         riesgo = str(model.predict(entrada)[0])
@@ -81,34 +86,36 @@ def predecir_riesgo(datos: DatosRiesgo):
             for clase, probabilidad in zip(clases, probabilidades)
         }
 
-        # Persistir predicción en PostgreSQL
+        nombre_modelo = "SVC Lineal C=5.0 (EMAS / CONAF Valparaíso)"
+
         if DATABASE_URL:
-            with psycopg.connect(DATABASE_URL, connect_timeout=5) as conn:
-                conn.execute(
-                    """
-                    INSERT INTO predicciones (zona, riesgo, probabilidades, modelo)
-                    VALUES (%s, %s, %s::jsonb, %s)
-                    """,
-                    (
-                        datos.zona,
-                        riesgo,
-                        json.dumps(probs_dict),
-                        "Random Forest (EMAS/CONAF)",
-                    ),
-                )
+            try:
+                with psycopg.connect(DATABASE_URL, connect_timeout=5) as conn:
+                    conn.execute(
+                        """
+                        INSERT INTO predicciones (zona, riesgo, probabilidades, modelo)
+                        VALUES (%s, %s, %s::jsonb, %s)
+                        """,
+                        (
+                            datos.zona,
+                            riesgo,
+                            json.dumps(probs_dict),
+                            nombre_modelo,
+                        ),
+                    )
+            except psycopg.Error:
+                pass
 
         return {
             "zona": datos.zona,
             "riesgo": riesgo,
             "probabilidades": probs_dict,
             "factores_considerados": {
-                "temperatura": datos.temperatura,
-                "humedad": datos.humedad,
-                "viento": datos.viento,
-                "vegetacion": datos.vegetacion,
-                "incendios_historicos": datos.incendios_historicos,
+                "TEMP_MED": datos.temperatura,
+                "HUMEDAD_REL": datos.humedad,
+                "VEL_VIENTO": datos.viento,
             },
-            "modelo": "Random Forest (Datos Reales EMAS/CONAF)",
+            "modelo": nombre_modelo,
         }
 
     except Exception as error:

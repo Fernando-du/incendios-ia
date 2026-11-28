@@ -10,8 +10,9 @@ RUN apt-get update && apt-get install -y libpq-dev gcc && rm -rf /var/lib/apt/li
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copiar el código fuente y los modelos
+# Copiar el código fuente y los artefactos entrenados desde notebooks/
 COPY src/ src/
-COPY models/ models/
-
-# El comando (CMD) se inyectará desde el docker-compose.yml
+COPY notebooks/modelo_riesgo_valparaiso.joblib models/modelo_riesgo_valparaiso.joblib
+COPY notebooks/estaciones_valparaiso_riesgo.csv models/estaciones_valparaiso_riesgo.csv
+COPY notebooks/conaf_valparaiso_historico.csv models/conaf_valparaiso_historico.csv
+COPY notebooks/metadatos_modelo_valparaiso.json models/metadatos_modelo_valparaiso.json
