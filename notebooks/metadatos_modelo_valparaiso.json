@@ -1,0 +1,21 @@
+{
+  "region": "Valparaíso",
+  "fecha_corte_rtdata": "2026-09-28 09:00:00-03:00",
+  "algoritmo": "SVC (kernel='linear', C=5.0, probability=True)",
+  "features": [
+    "TEMP_MED",
+    "HUMEDAD_REL",
+    "VEL_VIENTO"
+  ],
+  "clases": [
+    "BAJO",
+    "MEDIO",
+    "ALTO"
+  ],
+  "metricas_test": {
+    "accuracy": 1.0,
+    "f1_macro": 1.0,
+    "n_train": 11,
+    "n_test": 6
+  }
+}
