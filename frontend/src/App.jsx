@@ -5,98 +5,62 @@ import "./App.css";
 
 function App() {
   const [estaciones, setEstaciones] = useState([]);
-  const [historicoConaf, setHistoricoConaf] = useState([]);
   const [seleccionActual, setSeleccionActual] = useState(null);
 
   useEffect(() => {
-    const cargarDatosRegionales = async () => {
+    const cargarEstaciones = async () => {
       try {
-        const [resEst, resConaf] = await Promise.all([
-          fetch("/api/v1/observaciones/ultimas"),
-          fetch("/api/v1/conaf/historico"),
-        ]);
-
+        const resEst = await fetch("/api/v1/observaciones/ultimas");
         if (resEst.ok) {
           const dataEst = await resEst.json();
           setEstaciones(dataEst);
         }
-        if (resConaf.ok) {
-          const dataConaf = await resConaf.json();
-          setHistoricoConaf(dataConaf);
-        }
       } catch (err) {
-        console.error("Error cargando datos de Valparaíso:", err);
+        console.error("Error cargando estaciones de Valparaíso:", err);
       }
     };
 
-    cargarDatosRegionales();
+    cargarEstaciones();
   }, []);
-
-  const ultimoRegistroConaf =
-    historicoConaf.length > 0 ? historicoConaf[historicoConaf.length - 1] : null;
 
   return (
     <div
       style={{
-        maxWidth: "1240px",
+        maxWidth: "1180px",
         margin: "0 auto",
         padding: "24px 20px",
         fontFamily: "system-ui, -apple-system, sans-serif",
         color: "#1f2937",
       }}
     >
-      <header style={{ textAlign: "center", marginBottom: "28px" }}>
+      <header style={{ textAlign: "left", marginBottom: "28px" }}>
         <h1
           style={{
             color: "#b91c1c",
             margin: "0 0 10px 0",
-            fontSize: "2.1rem",
-            lineHeight: "1.2",
+            fontSize: "2.25rem",
+            lineHeight: "1.15",
             fontWeight: "700",
           }}
         >
-          Sistema Predictivo de Incendios Forestales — Región de Valparaíso
+          Sistema Predictivo de Incendios Forestales
+          <br />
+          Región de Valparaíso
         </h1>
+        <div
+          style={{
+            height: "4px",
+            width: "75%",
+            maxWidth: "820px",
+            backgroundColor: "#b91c1c",
+            marginBottom: "16px",
+          }}
+        />
         <p style={{ color: "#4b5563", fontSize: "1.05rem", margin: 0 }}>
-          Selecciona una estación meteorológica oficial o marca un punto en el mapa
-          para evaluar el peligro de ignición con Machine Learning.
+          Selecciona una estación meteorológica oficial o marca un punto en el
+          mapa para evaluar el peligro de ignición con Machine Learning.
         </p>
       </header>
-
-      {/* Indicadores oficiales CONAF Valparaíso */}
-      {ultimoRegistroConaf && (
-        <section
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-            gap: "16px",
-            marginBottom: "28px",
-          }}
-        >
-          <div style={cardKpiStyle}>
-            <span style={kpiLabelStyle}>Estaciones Monitoreadas</span>
-            <strong style={kpiValueStyle}>{estaciones.length} EMAS</strong>
-            <small style={{ color: "#6b7280" }}>Región de Valparaíso</small>
-          </div>
-          <div style={cardKpiStyle}>
-            <span style={kpiLabelStyle}>Incendios Acumulados (Temporada)</span>
-            <strong style={kpiValueStyle}>{ultimoRegistroConaf.nro_inc_act}</strong>
-            <small style={{ color: "#6b7280" }}>
-              Anterior: {ultimoRegistroConaf.nro_inc_ant} | Prom. Quinquenal:{" "}
-              {ultimoRegistroConaf.nro_inc_prom_quint}
-            </small>
-          </div>
-          <div style={cardKpiStyle}>
-            <span style={kpiLabelStyle}>Superficie Afectada Acumulada</span>
-            <strong style={kpiValueStyle}>
-              {ultimoRegistroConaf.sup_afec_act.toFixed(2)} ha
-            </strong>
-            <small style={{ color: "#6b7280" }}>
-              Corte oficial: {ultimoRegistroConaf.fecha}
-            </small>
-          </div>
-        </section>
-      )}
 
       <main
         style={{
@@ -110,13 +74,15 @@ function App() {
         <section>
           <h2
             style={{
-              borderBottom: "2px solid #e5e7eb",
+              borderBottom: "1px solid #e5e7eb",
               paddingBottom: "10px",
               marginBottom: "16px",
               fontSize: "1.25rem",
+              fontWeight: "600",
+              textAlign: "left",
             }}
           >
-            1. Ubicación Geográfica (Valparaíso)
+            Ubicación Geográfica (Valparaíso)
           </h2>
           <MapaInteractivo
             estaciones={estaciones}
@@ -129,13 +95,15 @@ function App() {
         <section>
           <h2
             style={{
-              borderBottom: "2px solid #e5e7eb",
+              borderBottom: "1px solid #e5e7eb",
               paddingBottom: "10px",
               marginBottom: "16px",
               fontSize: "1.25rem",
+              fontWeight: "600",
+              textAlign: "left",
             }}
           >
-            2. Evaluación Meteorológica de Riesgo
+            Evaluación Meteorológica de Riesgo
           </h2>
           <DashboardPredictor
             estaciones={estaciones}
@@ -147,27 +115,5 @@ function App() {
     </div>
   );
 }
-
-const cardKpiStyle = {
-  backgroundColor: "#ffffff",
-  border: "1px solid #e5e7eb",
-  borderRadius: "8px",
-  padding: "14px 18px",
-  display: "flex",
-  flexDirection: "column",
-  gap: "4px",
-  boxShadow: "0 1px 2px rgba(0,0,0,0.04)",
-};
-
-const kpiLabelStyle = {
-  fontSize: "0.85rem",
-  color: "#6b7280",
-  fontWeight: "600",
-};
-
-const kpiValueStyle = {
-  fontSize: "1.5rem",
-  color: "#111827",
-};
 
 export default App;

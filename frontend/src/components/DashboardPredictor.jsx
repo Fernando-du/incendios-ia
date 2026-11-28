@@ -6,16 +6,15 @@ export default function DashboardPredictor({
   onSeleccionEstacion,
 }) {
   const [datos, setDatos] = useState({
-    temperatura: 12.5,
-    humedad: 75.0,
-    viento: 1.5,
+    viento: 1.62,
+    humedad: 54.02,
+    temperatura: 15.78,
   });
 
   const [resultado, setResultado] = useState(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState(null);
 
-  // Sincronizar inputs cuando se elige una estación desde el mapa o desde el selector
   useEffect(() => {
     if (!seleccionActual) return;
     setResultado(null);
@@ -23,9 +22,9 @@ export default function DashboardPredictor({
 
     if (seleccionActual.tipo === "estacion") {
       setDatos({
-        temperatura: seleccionActual.temperatura,
-        humedad: seleccionActual.humedad,
         viento: seleccionActual.viento,
+        humedad: seleccionActual.humedad,
+        temperatura: seleccionActual.temperatura,
       });
     }
   }, [seleccionActual]);
@@ -97,14 +96,22 @@ export default function DashboardPredictor({
         border: "1px solid #d1d5db",
         borderRadius: "8px",
         backgroundColor: "#f9fafb",
+        textAlign: "left",
       }}
     >
-      <h3 style={{ marginTop: 0, marginBottom: "14px", color: "#111827" }}>
+      <h3
+        style={{
+          marginTop: 0,
+          marginBottom: "14px",
+          color: "#111827",
+          textAlign: "center",
+          fontSize: "1.2rem",
+        }}
+      >
         Calculadora Meteorológica de Peligro
       </h3>
 
-      {/* Selector de las 17 Estaciones Oficiales de Valparaíso */}
-      <div style={{ marginBottom: "16px" }}>
+      <div style={{ marginBottom: "16px", textAlign: "center" }}>
         <label
           style={{
             display: "block",
@@ -144,27 +151,28 @@ export default function DashboardPredictor({
         </select>
       </div>
 
-      <p style={{ fontSize: "0.95rem", marginBottom: "16px" }}>
+      <p style={{ fontSize: "0.95rem", marginBottom: "16px", textAlign: "center" }}>
         <strong>Zona a Evaluar:</strong>{" "}
         {zonaFinal || "Ninguna (selecciona estación o haz clic en el mapa)"}
       </p>
 
-      {/* Los 3 predictores físicos del modelo SVC */}
+      {/* Inputs apilados verticalmente en el orden del mockup */}
       <div
         style={{
-          display: "grid",
-          gridTemplateColumns: "1fr 1fr 1fr",
+          display: "flex",
+          flexDirection: "column",
           gap: "12px",
           marginBottom: "20px",
+          maxWidth: "160px",
         }}
       >
         <div>
-          <label style={labelInputStyle}>Temp. Media (°C)</label>
+          <label style={labelInputStyle}>Viento (m/s)</label>
           <input
             type="number"
-            step="0.1"
-            name="temperatura"
-            value={datos.temperatura}
+            step="0.01"
+            name="viento"
+            value={datos.viento}
             onChange={manejarCambioInput}
             style={inputStyle}
           />
@@ -173,7 +181,7 @@ export default function DashboardPredictor({
           <label style={labelInputStyle}>Humedad Rel. (%)</label>
           <input
             type="number"
-            step="0.1"
+            step="0.01"
             name="humedad"
             value={datos.humedad}
             onChange={manejarCambioInput}
@@ -181,12 +189,12 @@ export default function DashboardPredictor({
           />
         </div>
         <div>
-          <label style={labelInputStyle}>Viento (m/s)</label>
+          <label style={labelInputStyle}>Temp. Media (°C)</label>
           <input
             type="number"
-            step="0.1"
-            name="viento"
-            value={datos.viento}
+            step="0.01"
+            name="temperatura"
+            value={datos.temperatura}
             onChange={manejarCambioInput}
             style={inputStyle}
           />
@@ -232,6 +240,7 @@ export default function DashboardPredictor({
                 ? "#f59e0b"
                 : "#16a34a"
             }`,
+            textAlign: "center",
           }}
         >
           <h4 style={{ margin: "0 0 10px 0", fontSize: "1.15rem" }}>
@@ -240,7 +249,13 @@ export default function DashboardPredictor({
           <p style={{ margin: "5px 0", fontSize: "0.95rem" }}>
             <strong>Probabilidades estimadas:</strong>
           </p>
-          <ul style={{ margin: "6px 0 14px 0", paddingLeft: "20px" }}>
+          <ul
+            style={{
+              margin: "6px 0 14px 0",
+              padding: 0,
+              listStyle: "none",
+            }}
+          >
             <li>
               BAJO: {((resultado.probabilidades.BAJO || 0) * 100).toFixed(1)}%
             </li>

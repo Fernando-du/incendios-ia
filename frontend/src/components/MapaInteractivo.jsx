@@ -13,7 +13,6 @@ import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
 import markerIcon from "leaflet/dist/images/marker-icon.png";
 import markerShadow from "leaflet/dist/images/marker-shadow.png";
 
-// Reparar resolución de íconos por defecto de Leaflet en Vite
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: markerIcon2x,
@@ -46,11 +45,10 @@ export default function MapaInteractivo({
   seleccionActual,
   onSeleccion,
 }) {
-  // Centro regional de Valparaíso
   const centroValparaiso = [-33.0472, -71.6127];
 
   return (
-    <div>
+    <div style={{ textAlign: "left" }}>
       <div
         style={{
           height: "440px",
@@ -71,7 +69,6 @@ export default function MapaInteractivo({
           />
           <ClickHandler onLocationSelected={onSeleccion} />
 
-          {/* Marcadores de las 17 estaciones meteorológicas oficiales de Valparaíso */}
           {estaciones.map((est) => (
             <CircleMarker
               key={est.id}
@@ -104,7 +101,6 @@ export default function MapaInteractivo({
             </CircleMarker>
           ))}
 
-          {/* Pin personalizado al hacer clic libre en el mapa */}
           {seleccionActual && seleccionActual.tipo === "pin" && (
             <Marker position={[seleccionActual.latitud, seleccionActual.longitud]}>
               <Popup>
@@ -117,14 +113,16 @@ export default function MapaInteractivo({
         </MapContainer>
       </div>
 
+      {/* Leyenda en dos filas */}
       <div
         style={{
-          display: "flex",
-          gap: "16px",
-          marginTop: "10px",
+          display: "grid",
+          gridTemplateColumns: "max-content 1fr",
+          rowGap: "10px",
+          columnGap: "16px",
+          marginTop: "12px",
           fontSize: "0.85rem",
           color: "#4b5563",
-          flexWrap: "wrap",
         }}
       >
         <span>
@@ -137,6 +135,23 @@ export default function MapaInteractivo({
           <strong style={{ color: "#dc2626" }}>●</strong> Estación Riesgo Alto
         </span>
         <span>Clic en el mapa para fijar pin manual</span>
+      </div>
+
+      {/* Enlace al repositorio GitHub */}
+      <div style={{ marginTop: "16px" }}>
+        <a
+          href="https://github.com/Fernando-du/incendios-ia"
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            color: "#1d4ed8",
+            fontWeight: "700",
+            fontSize: "0.88rem",
+            textDecoration: "none",
+          }}
+        >
+          https://github.com/Fernando-du/incendios-ia
+        </a>
       </div>
     </div>
   );
