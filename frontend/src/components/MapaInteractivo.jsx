@@ -20,14 +20,54 @@ L.Icon.Default.mergeOptions({
   shadowUrl: markerShadow,
 });
 
-function ClickHandler({ onLocationSelected }) {
+// Distancia geodésica (Haversine) en kilómetros entre dos coordenadas WGS84
+function calcularDistanciaKm(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+function ClickHandler({ estaciones, onLocationSelected }) {
   useMapEvents({
     click(e) {
+      if (!estaciones || estaciones.length === 0) return;
+
+      // Encontrar la estación oficial de Valparaíso más cercana al clic
+      let masCercana = estaciones[0];
+      let menorDistancia = calcularDistanciaKm(
+        e.latlng.lat,
+        e.latlng.lng,
+        estaciones[0].latitud,
+        estaciones[0].longitud
+      );
+
+      for (let i = 1; i < estaciones.length; i++) {
+        const dist = calcularDistanciaKm(
+          e.latlng.lat,
+          e.latlng.lng,
+          estaciones[i].latitud,
+          estaciones[i].longitud
+        );
+        if (dist < menorDistancia) {
+          menorDistancia = dist;
+          masCercana = estaciones[i];
+        }
+      }
+
       onLocationSelected({
         tipo: "pin",
-        zona: `Punto Valparaíso (${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)})`,
-        latitud: e.latlng.lat,
-        longitud: e.latlng.lng,
+        ...masCercana,
+        pinLatitud: e.latlng.lat,
+        pinLongitud: e.latlng.lng,
+        distanciaKm: menorDistancia,
       });
     },
   });
@@ -67,7 +107,10 @@ export default function MapaInteractivo({
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
-          <ClickHandler onLocationSelected={onSeleccion} />
+          <ClickHandler
+            estaciones={estaciones}
+            onLocationSelected={onSeleccion}
+          />
 
           {estaciones.map((est) => (
             <CircleMarker
@@ -101,12 +144,25 @@ export default function MapaInteractivo({
             </CircleMarker>
           ))}
 
+          {/* Pin manual redirigido a la estación oficial más cercana */}
           {seleccionActual && seleccionActual.tipo === "pin" && (
-            <Marker position={[seleccionActual.latitud, seleccionActual.longitud]}>
+            <Marker
+              position={[
+                seleccionActual.pinLatitud,
+                seleccionActual.pinLongitud,
+              ]}
+            >
               <Popup>
-                <strong>{seleccionActual.zona}</strong>
+                <strong>Punto marcado:</strong> (
+                {seleccionActual.pinLatitud.toFixed(4)},{" "}
+                {seleccionActual.pinLongitud.toFixed(4)})
                 <br />
-                Ajusta las variables meteorológicas en el panel derecho.
+                <strong>Estación asignada:</strong> {seleccionActual.zona} (a{" "}
+                {seleccionActual.distanciaKm.toFixed(1)} km)
+                <br />
+                Temp: {seleccionActual.temperatura} °C | Hum:{" "}
+                {seleccionActual.humedad} % | Viento: {seleccionActual.viento}{" "}
+                m/s
               </Popup>
             </Marker>
           )}
@@ -134,7 +190,7 @@ export default function MapaInteractivo({
         <span>
           <strong style={{ color: "#dc2626" }}>●</strong> Estación Riesgo Alto
         </span>
-        <span>Clic en el mapa para fijar pin manual</span>
+        <span>Clic en el mapa para asignar estación más cercana</span>
       </div>
 
       {/* Enlace al repositorio GitHub */}

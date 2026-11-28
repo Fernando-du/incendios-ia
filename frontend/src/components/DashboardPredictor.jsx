@@ -15,12 +15,16 @@ export default function DashboardPredictor({
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState(null);
 
+  // Actualizar automáticamente los 3 valores tanto al elegir estación como al fijar pin
   useEffect(() => {
     if (!seleccionActual) return;
     setResultado(null);
     setError(null);
 
-    if (seleccionActual.tipo === "estacion") {
+    if (
+      seleccionActual.tipo === "estacion" ||
+      seleccionActual.tipo === "pin"
+    ) {
       setDatos({
         viento: seleccionActual.viento,
         humedad: seleccionActual.humedad,
@@ -55,7 +59,9 @@ export default function DashboardPredictor({
 
   const evaluarRiesgo = async () => {
     if (!zonaFinal) {
-      setError("Selecciona una estación de Valparaíso o marca un punto en el mapa.");
+      setError(
+        "Selecciona una estación de Valparaíso o haz clic en el mapa."
+      );
       return;
     }
 
@@ -123,11 +129,7 @@ export default function DashboardPredictor({
           Cargar Estación Meteorológica (Región de Valparaíso):
         </label>
         <select
-          value={
-            seleccionActual && seleccionActual.tipo === "estacion"
-              ? seleccionActual.zona
-              : ""
-          }
+          value={seleccionActual ? seleccionActual.zona : ""}
           onChange={manejarCambioSelect}
           style={{
             width: "100%",
@@ -145,29 +147,40 @@ export default function DashboardPredictor({
           </option>
           {estaciones.map((est) => (
             <option key={est.id} value={est.zona}>
-              {est.zona} ({est.temperatura}°C | {est.humedad}% HR | {est.viento} m/s)
+              {est.zona} ({est.temperatura}°C | {est.humedad}% HR | {est.viento}{" "}
+              m/s)
             </option>
           ))}
         </select>
       </div>
 
-      <p style={{ fontSize: "0.95rem", marginBottom: "16px", textAlign: "center" }}>
+      <p
+        style={{
+          fontSize: "0.95rem",
+          marginBottom: "16px",
+          textAlign: "center",
+        }}
+      >
         <strong>Zona a Evaluar:</strong>{" "}
-        {zonaFinal || "Ninguna (selecciona estación o haz clic en el mapa)"}
+        {zonaFinal
+          ? seleccionActual.tipo === "pin"
+            ? `${zonaFinal} (más cercana a ${seleccionActual.distanciaKm.toFixed(1)} km)`
+            : zonaFinal
+          : "Ninguna (selecciona estación o haz clic en el mapa)"}
       </p>
 
-      {/* Inputs apilados verticalmente en el orden del mockup */}
+      {/* Inputs apilados verticalmente con nombres completos */}
       <div
         style={{
           display: "flex",
           flexDirection: "column",
           gap: "12px",
           marginBottom: "20px",
-          maxWidth: "160px",
+          maxWidth: "230px",
         }}
       >
         <div>
-          <label style={labelInputStyle}>Viento (m/s)</label>
+          <label style={labelInputStyle}>Velocidad del viento en m/s</label>
           <input
             type="number"
             step="0.01"
@@ -178,7 +191,7 @@ export default function DashboardPredictor({
           />
         </div>
         <div>
-          <label style={labelInputStyle}>Humedad Rel. (%)</label>
+          <label style={labelInputStyle}>Humedad relativa en %</label>
           <input
             type="number"
             step="0.01"
@@ -189,7 +202,7 @@ export default function DashboardPredictor({
           />
         </div>
         <div>
-          <label style={labelInputStyle}>Temp. Media (°C)</label>
+          <label style={labelInputStyle}>Temperatura media en °C</label>
           <input
             type="number"
             step="0.01"
