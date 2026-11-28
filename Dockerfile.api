@@ -1,18 +1,20 @@
-# Dockerfile.api
 FROM python:3.11-slim
 
 WORKDIR /app
 
-# Instalar dependencias del sistema necesarias para compilar psycopg y otros
 RUN apt-get update && apt-get install -y libpq-dev gcc && rm -rf /var/lib/apt/lists/*
 
-# Copiar e instalar dependencias
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copiar el código fuente y los artefactos entrenados desde notebooks/
+# Crear usuario sin privilegios para seguridad en tiempo de ejecución
+RUN useradd --create-home --shell /bin/bash appuser
+
 COPY src/ src/
 COPY notebooks/modelo_riesgo_valparaiso.joblib models/modelo_riesgo_valparaiso.joblib
 COPY notebooks/estaciones_valparaiso_riesgo.csv models/estaciones_valparaiso_riesgo.csv
 COPY notebooks/conaf_valparaiso_historico.csv models/conaf_valparaiso_historico.csv
 COPY notebooks/metadatos_modelo_valparaiso.json models/metadatos_modelo_valparaiso.json
+
+RUN chown -R appuser:appuser /app
+USER appuser

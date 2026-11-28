@@ -6,6 +6,8 @@ import joblib
 import pandas as pd
 import psycopg
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, Field
 
 
@@ -19,6 +21,19 @@ app = FastAPI(
     description="Servicio de inferencia IA (SVC Lineal C=5.0) entrenado con datos reales EMAS / CONAF.",
     version="2.0.0",
 )
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost", "http://127.0.0.1"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
+
+# Exponer métricas reales (/metrics): RPS y histogramas de latencia (P50, P95, P99)
+Instrumentator(
+    should_group_status_codes=False,
+    excluded_handlers=["/metrics", "/health"],
+).instrument(app).expose(app, endpoint="/metrics")
 
 model = None
 metadatos = {}
@@ -69,7 +84,6 @@ def predecir_riesgo(datos: DatosRiesgo):
             detail="El modelo no está disponible.",
         )
 
-    # DataFrame con los nombres exactos de columnas usados en el entrenamiento
     entrada = pd.DataFrame([{
         "TEMP_MED": datos.temperatura,
         "HUMEDAD_REL": datos.humedad,

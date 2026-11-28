@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: "api-riesgo"
+    static_configs:
+      - targets: ["api-riesgo:8000"]
+
+  - job_name: "api-datos"
+    static_configs:
+      - targets: ["api-datos:8001"]
+
+  - job_name: "cadvisor"
+    static_configs:
+      - targets: ["cadvisor:8080"]

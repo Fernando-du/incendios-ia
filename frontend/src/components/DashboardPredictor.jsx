@@ -25,12 +25,24 @@ export default function DashboardPredictor({
     setResultado(null);
     setError(null);
 
-    setDatos({
-      viento: seleccionActual.viento,
-      humedad: seleccionActual.humedad,
-      temperatura: seleccionActual.temperatura,
-    });
-  }, [seleccionActual]);
+    if (
+      seleccionActual.viento !== undefined &&
+      seleccionActual.humedad !== undefined &&
+      seleccionActual.temperatura !== undefined
+    ) {
+      setDatos({
+        viento: Number(seleccionActual.viento),
+        humedad: Number(seleccionActual.humedad),
+        temperatura: Number(seleccionActual.temperatura),
+      });
+    }
+  }, [
+    seleccionActual?.localidad,
+    seleccionActual?.estacionCercana,
+    seleccionActual?.viento,
+    seleccionActual?.humedad,
+    seleccionActual?.temperatura,
+  ]);
 
   const manejarCambioSelect = (e) => {
     const nombreLocalidad = e.target.value;
@@ -49,19 +61,32 @@ export default function DashboardPredictor({
       loc.lng,
       estaciones
     );
-    if (!resultadoEstacion) return;
 
-    onSeleccionEstacion({
-      tipo: "localidad",
-      localidad: loc.nombre,
-      estacionCercana: resultadoEstacion.estacion.zona,
-      distanciaKm: resultadoEstacion.distanciaKm,
-      temperatura: resultadoEstacion.estacion.temperatura,
-      humedad: resultadoEstacion.estacion.humedad,
-      viento: resultadoEstacion.estacion.viento,
-      pinLatitud: loc.lat,
-      pinLongitud: loc.lng,
-    });
+    if (resultadoEstacion) {
+      onSeleccionEstacion({
+        tipo: "localidad",
+        localidad: loc.nombre,
+        estacionCercana: resultadoEstacion.estacion.zona,
+        distanciaKm: resultadoEstacion.distanciaKm,
+        temperatura: resultadoEstacion.estacion.temperatura,
+        humedad: resultadoEstacion.estacion.humedad,
+        viento: resultadoEstacion.estacion.viento,
+        pinLatitud: loc.lat,
+        pinLongitud: loc.lng,
+      });
+    } else {
+      onSeleccionEstacion({
+        tipo: "localidad",
+        localidad: loc.nombre,
+        estacionCercana: "Valores manuales / respaldo",
+        distanciaKm: 0,
+        temperatura: 15.78,
+        humedad: 54.02,
+        viento: 1.62,
+        pinLatitud: loc.lat,
+        pinLongitud: loc.lng,
+      });
+    }
   };
 
   const manejarCambioInput = (e) => {

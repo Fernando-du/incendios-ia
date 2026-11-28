@@ -1,4 +1,3 @@
-# docker-compose.yml
 version: '3.8'
 
 services:
@@ -14,6 +13,8 @@ services:
       - pgdata:/var/lib/postgresql/data
     networks:
       - red-incendios
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U admin -d riesgo_incendios"]
       interval: 5s
@@ -29,6 +30,8 @@ services:
       - DATABASE_URL=postgresql://admin:adminpassword@db:5432/riesgo_incendios
     networks:
       - red-incendios
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       db:
         condition: service_healthy
@@ -42,6 +45,8 @@ services:
       - DATABASE_URL=postgresql://admin:adminpassword@db:5432/riesgo_incendios
     networks:
       - red-incendios
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       db:
         condition: service_healthy
@@ -54,9 +59,48 @@ services:
       - "80:80"
     networks:
       - red-incendios
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       - api-riesgo
       - api-datos
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    ports:
+      - "8080:8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    networks:
+      - red-incendios
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks:
+      - red-incendios
+    depends_on:
+      - api-riesgo
+      - api-datos
+      - cadvisor
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    networks:
+      - red-incendios
+    depends_on:
+      - prometheus
 
 networks:
   red-incendios:

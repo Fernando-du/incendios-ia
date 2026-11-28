@@ -1,8 +1,9 @@
-numpy
+fastapi
+uvicorn
 pandas
+numpy
 scikit-learn
 joblib
-fastapi
-uvicorn[standard]
-python-multipart
 psycopg[binary]
+python-multipart
+prometheus-fastapi-instrumentator

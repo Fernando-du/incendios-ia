@@ -7,7 +7,8 @@ from pathlib import Path
 
 import psycopg
 from fastapi import FastAPI, HTTPException
-
+from fastapi.middleware.cors import CORSMiddleware
+from prometheus_fastapi_instrumentator import Instrumentator
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 ESTACIONES_CSV = BASE_DIR / "models" / "estaciones_valparaiso_riesgo.csv"
@@ -148,6 +149,18 @@ app = FastAPI(
     version="2.0.0",
     lifespan=lifespan,
 )
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost", "http://127.0.0.1"],
+    allow_methods=["GET"],
+    allow_headers=["Content-Type"],
+)
+
+Instrumentator(
+    should_group_status_codes=False,
+    excluded_handlers=["/metrics", "/health"],
+).instrument(app).expose(app, endpoint="/metrics")
 
 
 @app.get("/health")
