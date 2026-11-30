@@ -128,7 +128,7 @@ cd incendios-ia
 Para construir las imágenes y levantar todo el stack tecnológico en contenedores aislados (asegurando que los archivos `modelo_riesgo_valparaiso.joblib`, `estaciones_valparaiso_riesgo.csv` y `conaf_valparaiso_historico.csv` estén presentes en el directorio mapeado por las APIs):
 
 ```bash
-docker compose up --build -d
+docker compose up --build -d frontend-nginx
 
 ```
 
