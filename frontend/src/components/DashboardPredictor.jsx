@@ -19,23 +19,77 @@ export default function DashboardPredictor({
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState(null);
 
-  // Actualizar variables meteorológicas cada vez que cambia la ciudad/pueblo en el mapa o el menú
-  useEffect(() => {
-    if (!seleccionActual) return;
-    setResultado(null);
-    setError(null);
+  const zonaFinal = seleccionActual ? seleccionActual.localidad : "";
 
-    if (
-      seleccionActual.viento !== undefined &&
-      seleccionActual.humedad !== undefined &&
-      seleccionActual.temperatura !== undefined
-    ) {
-      setDatos({
-        viento: Number(seleccionActual.viento),
-        humedad: Number(seleccionActual.humedad),
-        temperatura: Number(seleccionActual.temperatura),
-      });
+  // Actualiza variables y calcula el riesgo automáticamente al cambiar la selección
+  useEffect(() => {
+    if (!seleccionActual) {
+      setResultado(null);
+      setError(null);
+      return;
     }
+
+    const viento =
+      seleccionActual.viento !== undefined
+        ? Number(seleccionActual.viento)
+        : 1.62;
+    const humedad =
+      seleccionActual.humedad !== undefined
+        ? Number(seleccionActual.humedad)
+        : 54.02;
+    const temperatura =
+      seleccionActual.temperatura !== undefined
+        ? Number(seleccionActual.temperatura)
+        : 15.78;
+
+    setDatos({ viento, humedad, temperatura });
+
+    let cancelado = false;
+
+    const evaluarRiesgoAutomatico = async () => {
+      setCargando(true);
+      setError(null);
+      setResultado(null);
+
+      try {
+        const respuesta = await fetch("/api/v1/riesgo", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            zona: `${seleccionActual.localidad} (Est. ${seleccionActual.estacionCercana})`,
+            temperatura,
+            humedad,
+            viento,
+          }),
+        });
+
+        const data = await respuesta.json();
+
+        if (!respuesta.ok) {
+          throw new Error(
+            data.detail || "Error al conectar con la API de Riesgo"
+          );
+        }
+
+        if (!cancelado) {
+          setResultado(data);
+        }
+      } catch (err) {
+        if (!cancelado) {
+          setError(err.message);
+        }
+      } finally {
+        if (!cancelado) {
+          setCargando(false);
+        }
+      }
+    };
+
+    evaluarRiesgoAutomatico();
+
+    return () => {
+      cancelado = true;
+    };
   }, [
     seleccionActual?.localidad,
     seleccionActual?.estacionCercana,
@@ -71,8 +125,6 @@ export default function DashboardPredictor({
         temperatura: resultadoEstacion.estacion.temperatura,
         humedad: resultadoEstacion.estacion.humedad,
         viento: resultadoEstacion.estacion.viento,
-        pinLatitud: loc.lat,
-        pinLongitud: loc.lng,
       });
     } else {
       onSeleccionEstacion({
@@ -83,56 +135,7 @@ export default function DashboardPredictor({
         temperatura: 15.78,
         humedad: 54.02,
         viento: 1.62,
-        pinLatitud: loc.lat,
-        pinLongitud: loc.lng,
       });
-    }
-  };
-
-  const manejarCambioInput = (e) => {
-    setDatos({
-      ...datos,
-      [e.target.name]: parseFloat(e.target.value) || 0,
-    });
-  };
-
-  const zonaFinal = seleccionActual ? seleccionActual.localidad : "";
-
-  const evaluarRiesgo = async () => {
-    if (!zonaFinal) {
-      setError(
-        "Selecciona una ciudad/pueblo de Valparaíso o haz clic en el mapa."
-      );
-      return;
-    }
-
-    setCargando(true);
-    setError(null);
-    setResultado(null);
-
-    try {
-      const respuesta = await fetch("/api/v1/riesgo", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          zona: `${zonaFinal} (Est. ${seleccionActual.estacionCercana})`,
-          temperatura: datos.temperatura,
-          humedad: datos.humedad,
-          viento: datos.viento,
-        }),
-      });
-
-      const data = await respuesta.json();
-
-      if (!respuesta.ok) {
-        throw new Error(data.detail || "Error al conectar con la API de Riesgo");
-      }
-
-      setResultado(data);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setCargando(false);
     }
   };
 
@@ -206,20 +209,13 @@ export default function DashboardPredictor({
           wordBreak: "break-word",
         }}
       >
-        <p style={{ margin: "0 0 4px 0" }}>
+        <p style={{ margin: 0 }}>
           <strong>Zona a Evaluar:</strong>{" "}
-          {zonaFinal || "Ninguna (selecciona localidad o haz clic en el mapa)"}
+          {zonaFinal || "Ninguna (selecciona localidad o una estación en el mapa)"}
         </p>
-        {seleccionActual && (
-          <small style={{ color: "#4b5563" }}>
-            Datos meteorológicos de estación cercana:{" "}
-            <strong>{seleccionActual.estacionCercana}</strong> (
-            {seleccionActual.distanciaKm.toFixed(1)} km)
-          </small>
-        )}
       </div>
 
-      {/* Inputs en grilla responsive */}
+      {/* Valores meteorológicos de solo lectura */}
       <div
         style={{
           display: "grid",
@@ -233,54 +229,47 @@ export default function DashboardPredictor({
           <label style={labelInputStyle}>Velocidad del viento (m/s)</label>
           <input
             type="number"
-            step="0.01"
             name="viento"
             value={datos.viento}
-            onChange={manejarCambioInput}
-            style={inputStyle}
+            readOnly
+            style={inputReadOnlyStyle}
           />
         </div>
         <div>
           <label style={labelInputStyle}>Humedad relativa (%)</label>
           <input
             type="number"
-            step="0.01"
             name="humedad"
             value={datos.humedad}
-            onChange={manejarCambioInput}
-            style={inputStyle}
+            readOnly
+            style={inputReadOnlyStyle}
           />
         </div>
         <div>
           <label style={labelInputStyle}>Temperatura media (°C)</label>
           <input
             type="number"
-            step="0.01"
             name="temperatura"
             value={datos.temperatura}
-            onChange={manejarCambioInput}
-            style={inputStyle}
+            readOnly
+            style={inputReadOnlyStyle}
           />
         </div>
       </div>
 
-      <button
-        onClick={evaluarRiesgo}
-        disabled={cargando}
-        style={{
-          padding: "11px 20px",
-          backgroundColor: "#1d4ed8",
-          color: "white",
-          border: "none",
-          borderRadius: "6px",
-          cursor: cargando ? "not-allowed" : "pointer",
-          width: "100%",
-          fontWeight: "600",
-          fontSize: "1rem",
-        }}
-      >
-        {cargando ? "Evaluando..." : "Calcular Riesgo"}
-      </button>
+      {cargando && (
+        <p
+          style={{
+            color: "#1d4ed8",
+            marginTop: "10px",
+            fontWeight: "600",
+            fontSize: "0.92rem",
+            textAlign: "center",
+          }}
+        >
+          Evaluando riesgo...
+        </p>
+      )}
 
       {error && (
         <p
@@ -360,12 +349,14 @@ const labelInputStyle = {
   color: "#374151",
 };
 
-const inputStyle = {
+const inputReadOnlyStyle = {
   width: "100%",
   padding: "9px 10px",
   borderRadius: "6px",
   border: "1px solid #cbd5e1",
   boxSizing: "border-box",
   fontSize: "0.95rem",
-  backgroundColor: "#ffffff",
+  backgroundColor: "#f3f4f6",
+  color: "#374151",
+  cursor: "default",
 };

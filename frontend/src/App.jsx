@@ -165,7 +165,7 @@ function App() {
         >
           {esAdmin && pestanaActiva === "admin"
             ? "Panel de control regional: ranking de probabilidades por localidad, simulador de escenarios extremos y exportación de reportes."
-            : "Selecciona una estación meteorológica oficial o marca un punto en el mapa para evaluar el peligro de ignición con Machine Learning."}
+            : "Selecciona una estación meteorológica oficial en el mapa para evaluar el peligro de ignición con Machine Learning."}
         </p>
       </header>
 

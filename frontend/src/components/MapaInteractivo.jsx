@@ -1,24 +1,6 @@
 import React from "react";
-import {
-  MapContainer,
-  TileLayer,
-  Marker,
-  CircleMarker,
-  Popup,
-  useMapEvents,
-} from "react-leaflet";
-import L from "leaflet";
+import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
-import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
-import markerIcon from "leaflet/dist/images/marker-icon.png";
-import markerShadow from "leaflet/dist/images/marker-shadow.png";
-
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: markerIcon2x,
-  iconUrl: markerIcon,
-  shadowUrl: markerShadow,
-});
 
 // Catálogo de comunas, ciudades y pueblos de la Región de Valparaíso
 export const LOCALIDADES_VALPARAISO = [
@@ -123,46 +105,6 @@ function buscarLocalidadMasCercana(lat, lng) {
   return masCercana;
 }
 
-function ClickHandler({ estaciones, onLocationSelected }) {
-  useMapEvents({
-    click(e) {
-      const localidad = buscarLocalidadMasCercana(e.latlng.lat, e.latlng.lng);
-      const resultadoEstacion = buscarEstacionMasCercana(
-        e.latlng.lat,
-        e.latlng.lng,
-        estaciones
-      );
-
-      if (resultadoEstacion) {
-        onLocationSelected({
-          tipo: "localidad",
-          localidad: localidad.nombre,
-          estacionCercana: resultadoEstacion.estacion.zona,
-          distanciaKm: resultadoEstacion.distanciaKm,
-          temperatura: resultadoEstacion.estacion.temperatura,
-          humedad: resultadoEstacion.estacion.humedad,
-          viento: resultadoEstacion.estacion.viento,
-          pinLatitud: e.latlng.lat,
-          pinLongitud: e.latlng.lng,
-        });
-      } else {
-        onLocationSelected({
-          tipo: "localidad",
-          localidad: localidad.nombre,
-          estacionCercana: "Valores manuales / respaldo",
-          distanciaKm: 0,
-          temperatura: 15.78,
-          humedad: 54.02,
-          viento: 1.62,
-          pinLatitud: e.latlng.lat,
-          pinLongitud: e.latlng.lng,
-        });
-      }
-    },
-  });
-  return null;
-}
-
 const colorPorRiesgo = (riesgo) => {
   if (riesgo === "ALTO") return "#dc2626";
   if (riesgo === "MEDIO") return "#f59e0b";
@@ -197,76 +139,53 @@ export default function MapaInteractivo({
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
-          <ClickHandler
-            estaciones={estaciones}
-            onLocationSelected={onSeleccion}
-          />
 
-          {/* Marcadores de las 17 estaciones meteorológicas oficiales */}
-          {estaciones.map((est) => (
-            <CircleMarker
-              key={est.id}
-              center={[est.latitud, est.longitud]}
-              radius={8}
-              pathOptions={{
-                color: "#111827",
-                weight: 1.5,
-                fillColor: colorPorRiesgo(est.riesgo_real),
-                fillOpacity: 0.9,
-              }}
-              eventHandlers={{
-                click: () => {
-                  const localidad = buscarLocalidadMasCercana(
-                    est.latitud,
-                    est.longitud
-                  );
-                  onSeleccion({
-                    tipo: "localidad",
-                    localidad: localidad.nombre,
-                    estacionCercana: est.zona,
-                    distanciaKm: 0,
-                    temperatura: est.temperatura,
-                    humedad: est.humedad,
-                    viento: est.viento,
-                    pinLatitud: est.latitud,
-                    pinLongitud: est.longitud,
-                  });
-                },
-              }}
-            >
-              <Popup>
-                <strong>Estación: {est.zona}</strong>
-                <br />
-                Temp: {est.temperatura} °C | Hum: {est.humedad} %
-                <br />
-                Viento: {est.viento} m/s
-                <br />
-                Riesgo base: <strong>{est.riesgo_real}</strong>
-              </Popup>
-            </CircleMarker>
-          ))}
+          {/* Marcadores de las estaciones meteorológicas oficiales */}
+          {estaciones.map((est) => {
+            const estaSeleccionada =
+              seleccionActual?.estacionCercana === est.zona;
 
-          {/* Pin en la ciudad/pueblo seleccionado */}
-          {seleccionActual && seleccionActual.pinLatitud && (
-            <Marker
-              position={[
-                seleccionActual.pinLatitud,
-                seleccionActual.pinLongitud,
-              ]}
-            >
-              <Popup>
-                <strong>Localidad: {seleccionActual.localidad}</strong>
-                <br />
-                <strong>Estación meteorológica:</strong>{" "}
-                {seleccionActual.estacionCercana} (
-                {seleccionActual.distanciaKm.toFixed(1)} km)
-                <br />
-                Temp: {seleccionActual.temperatura} °C | Hum:{" "}
-                {seleccionActual.humedad} % | Viento: {seleccionActual.viento}{" "}
-                m/s
-              </Popup>
-            </Marker>
-          )}
+            return (
+              <CircleMarker
+                key={est.id}
+                center={[est.latitud, est.longitud]}
+                radius={estaSeleccionada ? 11 : 8}
+                pathOptions={{
+                  color: estaSeleccionada ? "#1d4ed8" : "#111827",
+                  weight: estaSeleccionada ? 3 : 1.5,
+                  fillColor: colorPorRiesgo(est.riesgo_real),
+                  fillOpacity: 0.9,
+                }}
+                eventHandlers={{
+                  click: () => {
+                    const localidad = buscarLocalidadMasCercana(
+                      est.latitud,
+                      est.longitud
+                    );
+                    onSeleccion({
+                      tipo: "estacion",
+                      localidad: localidad.nombre,
+                      estacionCercana: est.zona,
+                      distanciaKm: 0,
+                      temperatura: est.temperatura,
+                      humedad: est.humedad,
+                      viento: est.viento,
+                    });
+                  },
+                }}
+              >
+                <Popup>
+                  <strong>Estación: {est.zona}</strong>
+                  <br />
+                  Temp: {est.temperatura} °C | Hum: {est.humedad} %
+                  <br />
+                  Viento: {est.viento} m/s
+                  <br />
+                  Riesgo base: <strong>{est.riesgo_real}</strong>
+                </Popup>
+              </CircleMarker>
+            );
+          })}
         </MapContainer>
       </div>
 
@@ -290,7 +209,7 @@ export default function MapaInteractivo({
         <span>
           <strong style={{ color: "#dc2626" }}>●</strong> Estación Riesgo Alto
         </span>
-        <span>Clic en el mapa para fijar ciudad/pueblo</span>
+        <span>Haz clic en un círculo para seleccionar la estación</span>
       </div>
 
       {/* Enlace al repositorio GitHub */}
