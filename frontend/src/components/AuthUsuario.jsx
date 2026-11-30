@@ -14,13 +14,49 @@ export default function AuthUsuario({ onAuthExitosa }) {
   const manejarSubmit = async (e) => {
     e.preventDefault();
     setError(null);
+
+    const correoNormalizado = correo.trim().toLowerCase();
+    const esDominioAdmin = correoNormalizado.endsWith("@incendiosia.com");
+
+    // 1. Bloquear registro con el dominio reservado @incendiosia.com
+    if (modo === "registro" && esDominioAdmin) {
+      setError(
+        "El dominio @incendiosia.com está reservado para administradores y no se puede registrar."
+      );
+      return;
+    }
+
+    // 2. Inicio de sesión directo para administradores
+    if (modo === "login" && esDominioAdmin) {
+      if (password !== "12345678") {
+        setError("Contraseña de administrador incorrecta.");
+        return;
+      }
+
+      const prefijo = correoNormalizado.split("@")[0] || "Administrador";
+      const nombreAdmin = prefijo.charAt(0).toUpperCase() + prefijo.slice(1);
+
+      onAuthExitosa({
+        token: "admin-token-incendiosia",
+        usuario: {
+          nombre: nombreAdmin,
+          email: correoNormalizado,
+          correo: correoNormalizado,
+          rol: "admin",
+        },
+      });
+      return;
+    }
+
     setCargando(true);
 
     const endpoint =
       modo === "login" ? "/api/v1/auth/login" : "/api/v1/auth/registro";
 
     const payload =
-      modo === "login" ? { correo, password } : { nombre, correo, password };
+      modo === "login"
+        ? { correo: correoNormalizado, password }
+        : { nombre, correo: correoNormalizado, password };
 
     try {
       const res = await fetch(endpoint, {

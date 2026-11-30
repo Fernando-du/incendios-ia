@@ -2,15 +2,21 @@ import { useState, useEffect } from "react";
 import MapaInteractivo from "./components/MapaInteractivo";
 import DashboardPredictor from "./components/DashboardPredictor";
 import AuthUsuario from "./components/AuthUsuario";
+import PanelAdmin from "./components/PanelAdmin";
 import "./App.css";
 
 function App() {
   const [estaciones, setEstaciones] = useState([]);
   const [seleccionActual, setSeleccionActual] = useState(null);
+  const [pestanaActiva, setPestanaActiva] = useState("admin");
   const [usuario, setUsuario] = useState(() => {
     const guardado = localStorage.getItem("usuario_incendios");
     return guardado ? JSON.parse(guardado) : null;
   });
+
+  const esAdmin =
+    usuario?.rol === "admin" ||
+    usuario?.email?.toLowerCase().endsWith("@incendiosia.com");
 
   useEffect(() => {
     if (!usuario) return;
@@ -34,6 +40,14 @@ function App() {
     localStorage.setItem("token_incendios", data.token);
     localStorage.setItem("usuario_incendios", JSON.stringify(data.usuario));
     setUsuario(data.usuario);
+    if (
+      data.usuario?.rol === "admin" ||
+      data.usuario?.email?.toLowerCase().endsWith("@incendiosia.com")
+    ) {
+      setPestanaActiva("admin");
+    } else {
+      setPestanaActiva("mapa");
+    }
   };
 
   const cerrarSesion = () => {
@@ -57,7 +71,7 @@ function App() {
         boxSizing: "border-box",
       }}
     >
-      {/* Barra superior: Nombre a la izquierda, Cerrar sesión en la esquina superior derecha */}
+      {/* Barra superior */}
       <div
         style={{
           display: "flex",
@@ -81,6 +95,22 @@ function App() {
           }}
         >
           Hola, <strong>{usuario.nombre}</strong>
+          {esAdmin && (
+            <span
+              style={{
+                marginLeft: "8px",
+                padding: "2px 8px",
+                backgroundColor: "#111827",
+                color: "#ffffff",
+                borderRadius: "4px",
+                fontSize: "0.75rem",
+                fontWeight: "700",
+                verticalAlign: "middle",
+              }}
+            >
+              ADMIN
+            </span>
+          )}
         </div>
 
         <button
@@ -102,8 +132,8 @@ function App() {
         </button>
       </div>
 
-      {/* Título principal desplazado hacia abajo */}
-      <header style={{ textAlign: "left", marginBottom: "28px" }}>
+      {/* Título principal */}
+      <header style={{ textAlign: "left", marginBottom: "22px" }}>
         <h1
           style={{
             color: "#b91c1c",
@@ -133,61 +163,106 @@ function App() {
             margin: 0,
           }}
         >
-          Selecciona una estación meteorológica oficial o marca un punto en el
-          mapa para evaluar el peligro de ignición con Machine Learning.
+          {esAdmin && pestanaActiva === "admin"
+            ? "Panel de control regional: ranking de probabilidades por localidad, simulador de escenarios extremos y exportación de reportes."
+            : "Selecciona una estación meteorológica oficial o marca un punto en el mapa para evaluar el peligro de ignición con Machine Learning."}
         </p>
       </header>
 
-      <main
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))",
-          gap: "24px",
-          alignItems: "start",
-        }}
-      >
-        <section>
-          <h2
-            style={{
-              borderBottom: "1px solid #e5e7eb",
-              paddingBottom: "10px",
-              marginBottom: "16px",
-              fontSize: "1.2rem",
-              fontWeight: "600",
-              textAlign: "left",
-            }}
+      {/* Pestañas exclusivas para Administrador */}
+      {esAdmin && (
+        <div
+          style={{
+            display: "flex",
+            gap: "10px",
+            marginBottom: "24px",
+            borderBottom: "1px solid #e5e7eb",
+            paddingBottom: "12px",
+            flexWrap: "wrap",
+          }}
+        >
+          <button
+            onClick={() => setPestanaActiva("admin")}
+            style={tabStyle(pestanaActiva === "admin")}
           >
-            Ubicación Geográfica (Valparaíso)
-          </h2>
-          <MapaInteractivo
-            estaciones={estaciones}
-            seleccionActual={seleccionActual}
-            onSeleccion={setSeleccionActual}
-          />
-        </section>
+            Panel de Administrador
+          </button>
+          <button
+            onClick={() => setPestanaActiva("mapa")}
+            style={tabStyle(pestanaActiva === "mapa")}
+          >
+            Vista Mapa y Predictor
+          </button>
+        </div>
+      )}
 
-        <section>
-          <h2
-            style={{
-              borderBottom: "1px solid #e5e7eb",
-              paddingBottom: "10px",
-              marginBottom: "16px",
-              fontSize: "1.2rem",
-              fontWeight: "600",
-              textAlign: "left",
-            }}
-          >
-            Evaluación Meteorológica de Riesgo
-          </h2>
-          <DashboardPredictor
-            estaciones={estaciones}
-            seleccionActual={seleccionActual}
-            onSeleccionEstacion={setSeleccionActual}
-          />
-        </section>
-      </main>
+      {/* Contenido según pestaña */}
+      {esAdmin && pestanaActiva === "admin" ? (
+        <PanelAdmin estaciones={estaciones} />
+      ) : (
+        <main
+          style={{
+            display: "grid",
+            gridTemplateColumns:
+              "repeat(auto-fit, minmax(min(100%, 340px), 1fr))",
+            gap: "24px",
+            alignItems: "start",
+          }}
+        >
+          <section>
+            <h2
+              style={{
+                borderBottom: "1px solid #e5e7eb",
+                paddingBottom: "10px",
+                marginBottom: "16px",
+                fontSize: "1.2rem",
+                fontWeight: "600",
+                textAlign: "left",
+              }}
+            >
+              Ubicación Geográfica (Valparaíso)
+            </h2>
+            <MapaInteractivo
+              estaciones={estaciones}
+              seleccionActual={seleccionActual}
+              onSeleccion={setSeleccionActual}
+            />
+          </section>
+
+          <section>
+            <h2
+              style={{
+                borderBottom: "1px solid #e5e7eb",
+                paddingBottom: "10px",
+                marginBottom: "16px",
+                fontSize: "1.2rem",
+                fontWeight: "600",
+                textAlign: "left",
+              }}
+            >
+              Evaluación Meteorológica de Riesgo
+            </h2>
+            <DashboardPredictor
+              estaciones={estaciones}
+              seleccionActual={seleccionActual}
+              onSeleccionEstacion={setSeleccionActual}
+            />
+          </section>
+        </main>
+      )}
     </div>
   );
 }
+
+const tabStyle = (activa) => ({
+  padding: "9px 18px",
+  borderRadius: "6px",
+  border: activa ? "1px solid #b91c1c" : "1px solid #d1d5db",
+  backgroundColor: activa ? "#b91c1c" : "#ffffff",
+  color: activa ? "#ffffff" : "#374151",
+  fontWeight: "600",
+  cursor: "pointer",
+  fontSize: "0.92rem",
+});
 
 export default App;
