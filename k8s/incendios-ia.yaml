@@ -1,0 +1,213 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: incendios-ia
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: incendios-secrets
+  namespace: incendios-ia
+type: Opaque
+stringData:
+  POSTGRES_USER: "admin"
+  POSTGRES_PASSWORD: "adminpassword"
+  POSTGRES_DB: "riesgo_incendios"
+  DATABASE_URL: "postgresql://admin:adminpassword@db:5432/riesgo_incendios"
+  JWT_SECRET: "cambia_esta_clave_por_una_larga_y_segura_2026"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pgdata-pvc
+  namespace: incendios-ia
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: db
+  namespace: incendios-ia
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: db
+  template:
+    metadata:
+      labels:
+        app: db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:15-alpine
+          ports:
+            - containerPort: 5432
+          envFrom:
+            - secretRef:
+                name: incendios-secrets
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "admin", "-d", "riesgo_incendios"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "admin", "-d", "riesgo_incendios"]
+            initialDelaySeconds: 15
+            periodSeconds: 10
+      volumes:
+        - name: pgdata
+          persistentVolumeClaim:
+            claimName: pgdata-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  namespace: incendios-ia
+spec:
+  selector:
+    app: db
+  ports:
+    - protocol: TCP
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-riesgo
+  namespace: incendios-ia
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api-riesgo
+  template:
+    metadata:
+      labels:
+        app: api-riesgo
+    spec:
+      containers:
+        - name: api-riesgo
+          image: incendios-ia-api-riesgo:latest
+          imagePullPolicy: IfNotPresent
+          command: ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - secretRef:
+                name: incendios-secrets
+          readinessProbe:
+            tcpSocket:
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-riesgo
+  namespace: incendios-ia
+spec:
+  selector:
+    app: api-riesgo
+  ports:
+    - protocol: TCP
+      port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-datos
+  namespace: incendios-ia
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api-datos
+  template:
+    metadata:
+      labels:
+        app: api-datos
+    spec:
+      containers:
+        - name: api-datos
+          image: incendios-ia-api-datos:latest
+          imagePullPolicy: Never
+          command: ["uvicorn", "src.data_service:app", "--host", "0.0.0.0", "--port", "8001"]
+          ports:
+            - containerPort: 8001
+          envFrom:
+            - secretRef:
+                name: incendios-secrets
+          readinessProbe:
+            tcpSocket:
+              port: 8001
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-datos
+  namespace: incendios-ia
+spec:
+  selector:
+    app: api-datos
+  ports:
+    - protocol: TCP
+      port: 8001
+      targetPort: 8001
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend-nginx
+  namespace: incendios-ia
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend-nginx
+  template:
+    metadata:
+      labels:
+        app: frontend-nginx
+    spec:
+      containers:
+        - name: frontend-nginx
+          image: incendios-ia-frontend-nginx:latest
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 3
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-nginx
+  namespace: incendios-ia
+spec:
+  type: LoadBalancer
+  selector:
+    app: frontend-nginx
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 80
