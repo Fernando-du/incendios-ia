@@ -1,0 +1,26 @@
+{
+  "tipo": "indice_meteorologico_heuristico",
+  "advertencia": "No predice ocurrencia de incendios ni es una alerta oficial.",
+  "variables": [
+    "TEMP_MED",
+    "HUMEDAD_REL",
+    "VEL_VIENTO"
+  ],
+  "referencias": {
+    "temperatura_min_c": 0.0,
+    "temperatura_max_c": 40.0,
+    "humedad_min_pct": 0.0,
+    "humedad_max_pct": 100.0,
+    "viento_min_ms": 0.0,
+    "viento_max_ms": 15.0
+  },
+  "pesos": {
+    "temperatura": 0.4,
+    "sequedad": 0.4,
+    "viento": 0.2
+  },
+  "umbrales": {
+    "bajo_max_exclusivo": 0.3,
+    "medio_max_exclusivo": 0.6
+  }
+}
