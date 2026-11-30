@@ -1,8 +1,4 @@
 import React, { useState, useEffect } from "react";
-import {
-  LOCALIDADES_VALPARAISO,
-  buscarEstacionMasCercana,
-} from "./MapaInteractivo";
 
 export default function DashboardPredictor({
   estaciones,
@@ -21,7 +17,6 @@ export default function DashboardPredictor({
 
   const zonaFinal = seleccionActual ? seleccionActual.localidad : "";
 
-  // Actualiza variables y calcula el riesgo automáticamente al cambiar la selección
   useEffect(() => {
     if (!seleccionActual) {
       setResultado(null);
@@ -56,7 +51,7 @@ export default function DashboardPredictor({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            zona: `${seleccionActual.localidad} (Est. ${seleccionActual.estacionCercana})`,
+            zona: seleccionActual.localidad,
             temperatura,
             humedad,
             viento,
@@ -99,44 +94,24 @@ export default function DashboardPredictor({
   ]);
 
   const manejarCambioSelect = (e) => {
-    const nombreLocalidad = e.target.value;
-    if (!nombreLocalidad) {
+    const nombreEstacion = e.target.value;
+    if (!nombreEstacion) {
       onSeleccionEstacion(null);
       return;
     }
 
-    const loc = LOCALIDADES_VALPARAISO.find(
-      (item) => item.nombre === nombreLocalidad
-    );
-    if (!loc) return;
+    const est = estaciones.find((item) => item.zona === nombreEstacion);
+    if (!est) return;
 
-    const resultadoEstacion = buscarEstacionMasCercana(
-      loc.lat,
-      loc.lng,
-      estaciones
-    );
-
-    if (resultadoEstacion) {
-      onSeleccionEstacion({
-        tipo: "localidad",
-        localidad: loc.nombre,
-        estacionCercana: resultadoEstacion.estacion.zona,
-        distanciaKm: resultadoEstacion.distanciaKm,
-        temperatura: resultadoEstacion.estacion.temperatura,
-        humedad: resultadoEstacion.estacion.humedad,
-        viento: resultadoEstacion.estacion.viento,
-      });
-    } else {
-      onSeleccionEstacion({
-        tipo: "localidad",
-        localidad: loc.nombre,
-        estacionCercana: "Valores manuales / respaldo",
-        distanciaKm: 0,
-        temperatura: 15.78,
-        humedad: 54.02,
-        viento: 1.62,
-      });
-    }
+    onSeleccionEstacion({
+      tipo: "estacion",
+      localidad: est.zona,
+      estacionCercana: est.zona,
+      distanciaKm: 0,
+      temperatura: est.temperatura,
+      humedad: est.humedad,
+      viento: est.viento,
+    });
   };
 
   return (
@@ -188,14 +163,13 @@ export default function DashboardPredictor({
           }}
         >
           <option value="">
-            -- Selecciona una ciudad o pueblo ({LOCALIDADES_VALPARAISO.length}{" "}
-            disponibles) --
+            -- Selecciona una ciudad o pueblo ({estaciones.length} disponibles) --
           </option>
-          {[...LOCALIDADES_VALPARAISO]
-            .sort((a, b) => a.nombre.localeCompare(b.nombre))
-            .map((loc) => (
-              <option key={loc.nombre} value={loc.nombre}>
-                {loc.nombre}
+          {[...estaciones]
+            .sort((a, b) => a.zona.localeCompare(b.zona))
+            .map((est) => (
+              <option key={est.id} value={est.zona}>
+                {est.zona}
               </option>
             ))}
         </select>

@@ -1,8 +1,4 @@
 import React, { useState, useEffect, useMemo } from "react";
-import {
-  LOCALIDADES_VALPARAISO,
-  buscarEstacionMasCercana,
-} from "./MapaInteractivo";
 
 const esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -17,21 +13,16 @@ const fetchConReintento = async (url, options, maxReintentos = 3) => {
 };
 
 export default function PanelAdmin({ estaciones }) {
-  // Estado de la tabla principal (siempre fiel a los datos reales)
   const [resultados, setResultados] = useState([]);
   const [cargando, setCargando] = useState(false);
   const [progreso, setProgreso] = useState(0);
   const [error, setError] = useState(null);
   const [ultimaActualizacion, setUltimaActualizacion] = useState(null);
 
-  // Filtros de tabla
   const [busqueda, setBusqueda] = useState("");
   const [filtroRiesgo, setFiltroRiesgo] = useState("TODOS");
 
-  // Estado independiente de la calculadora de escenarios extremos
-  const [ciudadSimulada, setCiudadSimulada] = useState(
-    LOCALIDADES_VALPARAISO[0]?.nombre || ""
-  );
+  const [ciudadSimulada, setCiudadSimulada] = useState("");
   const [esPersonalizado, setEsPersonalizado] = useState(false);
   const [simTemp, setSimTemp] = useState(15.78);
   const [simHumedad, setSimHumedad] = useState(54.02);
@@ -43,13 +34,9 @@ export default function PanelAdmin({ estaciones }) {
   const sinEstaciones = !estaciones || estaciones.length === 0;
 
   const obtenerBaseLocalidad = (nombreCiudad) => {
-    const loc =
-      LOCALIDADES_VALPARAISO.find((l) => l.nombre === nombreCiudad) ||
-      LOCALIDADES_VALPARAISO[0];
-
-    if (!loc || sinEstaciones) {
+    if (sinEstaciones) {
       return {
-        loc,
+        estacionObj: null,
         estacion: "Respaldo",
         temperatura: 15.78,
         humedad: 54.02,
@@ -57,25 +44,22 @@ export default function PanelAdmin({ estaciones }) {
       };
     }
 
-    const resEst = buscarEstacionMasCercana(loc.lat, loc.lng, estaciones);
+    const est =
+      estaciones.find((e) => e.zona === nombreCiudad) || estaciones[0];
+
     return {
-      loc,
-      estacion: resEst ? resEst.estacion.zona : "Respaldo",
-      temperatura: resEst
-        ? Number(Number(resEst.estacion.temperatura).toFixed(2))
-        : 15.78,
-      humedad: resEst
-        ? Number(Number(resEst.estacion.humedad).toFixed(2))
-        : 54.02,
-      viento: resEst
-        ? Number(Number(resEst.estacion.viento).toFixed(2))
-        : 1.62,
+      estacionObj: est,
+      estacion: est.zona,
+      temperatura: Number(Number(est.temperatura).toFixed(2)),
+      humedad: Number(Number(est.humedad).toFixed(2)),
+      viento: Number(Number(est.viento).toFixed(2)),
     };
   };
 
   const cargarValoresLocalidad = (nombreCiudad) => {
     const base = obtenerBaseLocalidad(nombreCiudad);
-    setCiudadSimulada(nombreCiudad);
+    const nombreReal = base.estacionObj ? base.estacionObj.zona : nombreCiudad;
+    setCiudadSimulada(nombreReal);
     setEsPersonalizado(false);
     setSimTemp(base.temperatura);
     setSimHumedad(base.humedad);
@@ -84,10 +68,10 @@ export default function PanelAdmin({ estaciones }) {
     setErrorSim(null);
   };
 
-  // Rellenar sliders automáticamente cuando cargan las estaciones
   useEffect(() => {
-    if (!sinEstaciones && ciudadSimulada) {
-      cargarValoresLocalidad(ciudadSimulada);
+    if (!sinEstaciones) {
+      const inicial = ciudadSimulada || estaciones[0].zona;
+      cargarValoresLocalidad(inicial);
     }
   }, [estaciones]);
 
@@ -100,38 +84,24 @@ export default function PanelAdmin({ estaciones }) {
 
     const lista = [];
     const errores = [];
-    const tamanoLote = 2;
+    const tamanoLote = 3;
 
     try {
-      for (let i = 0; i < LOCALIDADES_VALPARAISO.length; i += tamanoLote) {
-        const lote = LOCALIDADES_VALPARAISO.slice(i, i + tamanoLote);
+      for (let i = 0; i < estaciones.length; i += tamanoLote) {
+        const lote = estaciones.slice(i, i + tamanoLote);
 
         const resultadosLote = await Promise.all(
-          lote.map(async (loc) => {
-            const resEst = buscarEstacionMasCercana(
-              loc.lat,
-              loc.lng,
-              estaciones
-            );
-
-            const temperatura = resEst
-              ? Number(Number(resEst.estacion.temperatura).toFixed(2))
-              : 15.78;
-            const humedad = resEst
-              ? Number(Number(resEst.estacion.humedad).toFixed(2))
-              : 54.02;
-            const viento = resEst
-              ? Number(Number(resEst.estacion.viento).toFixed(2))
-              : 1.62;
-            const nombreEstacion = resEst ? resEst.estacion.zona : "Respaldo";
-            const distanciaKm = resEst ? resEst.distanciaKm : 0;
+          lote.map(async (est) => {
+            const temperatura = Number(Number(est.temperatura).toFixed(2));
+            const humedad = Number(Number(est.humedad).toFixed(2));
+            const viento = Number(Number(est.viento).toFixed(2));
 
             try {
               const respuesta = await fetchConReintento("/api/v1/riesgo", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                  zona: loc.nombre,
+                  zona: est.zona,
                   temperatura,
                   humedad,
                   viento,
@@ -141,7 +111,7 @@ export default function PanelAdmin({ estaciones }) {
               if (!respuesta.ok) {
                 const detalle = await respuesta.text();
                 errores.push(
-                  `${loc.nombre} (HTTP ${respuesta.status}: ${detalle.slice(
+                  `${est.zona} (HTTP ${respuesta.status}: ${detalle.slice(
                     0,
                     80
                   )})`
@@ -151,9 +121,8 @@ export default function PanelAdmin({ estaciones }) {
 
               const data = await respuesta.json();
               return {
-                localidad: loc.nombre,
-                estacion: nombreEstacion,
-                distanciaKm,
+                localidad: est.zona,
+                estacion: `EMA #${est.id}`,
                 temperatura,
                 humedad,
                 viento,
@@ -163,7 +132,7 @@ export default function PanelAdmin({ estaciones }) {
                 probBajo: (data.probabilidades?.BAJO || 0) * 100,
               };
             } catch (e) {
-              errores.push(`${loc.nombre} (${e.message})`);
+              errores.push(`${est.zona} (${e.message})`);
               return null;
             }
           })
@@ -173,12 +142,10 @@ export default function PanelAdmin({ estaciones }) {
           if (item) lista.push(item);
         });
 
-        setProgreso(
-          Math.min(i + tamanoLote, LOCALIDADES_VALPARAISO.length)
-        );
+        setProgreso(Math.min(i + tamanoLote, estaciones.length));
 
-        if (i + tamanoLote < LOCALIDADES_VALPARAISO.length) {
-          await esperar(250);
+        if (i + tamanoLote < estaciones.length) {
+          await esperar(150);
         }
       }
 
@@ -192,7 +159,7 @@ export default function PanelAdmin({ estaciones }) {
 
       if (errores.length > 0) {
         setError(
-          `Algunas localidades fallaron (${errores.length}): ${errores[0]}`
+          `Algunas estaciones fallaron (${errores.length}): ${errores[0]}`
         );
       }
     } catch (err) {
@@ -210,7 +177,6 @@ export default function PanelAdmin({ estaciones }) {
     }
   }, [estaciones]);
 
-  // Calculadora de escenario extremo (no modifica la tabla principal)
   const calcularEscenario = async (
     temp = simTemp,
     hum = simHumedad,
@@ -220,7 +186,7 @@ export default function PanelAdmin({ estaciones }) {
     if (sinEstaciones) return;
 
     const base = obtenerBaseLocalidad(nombreCiudad);
-    if (!base.loc) return;
+    if (!base.estacionObj) return;
 
     setCalculandoSim(true);
     setErrorSim(null);
@@ -234,7 +200,7 @@ export default function PanelAdmin({ estaciones }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          zona: base.loc.nombre,
+          zona: base.estacionObj.zona,
           temperatura,
           humedad,
           viento: vientoFinal,
@@ -247,8 +213,8 @@ export default function PanelAdmin({ estaciones }) {
 
       const data = await respuesta.json();
       setResultadoSim({
-        localidad: base.loc.nombre,
-        estacion: base.estacion,
+        localidad: base.estacionObj.zona,
+        estacion: `EMA #${base.estacionObj.id}`,
         baseTemp: base.temperatura,
         baseHum: base.humedad,
         baseViento: base.viento,
@@ -281,12 +247,7 @@ export default function PanelAdmin({ estaciones }) {
   };
 
   const restablecerSimulador = () => {
-    setEsPersonalizado(true);
-    setSimTemp(0);
-    setSimHumedad(0);
-    setSimViento(0);
-    setResultadoSim(null);
-    setErrorSim(null);
+    cargarValoresLocalidad(ciudadSimulada);
   };
 
   const kpis = useMemo(() => {
@@ -315,8 +276,8 @@ export default function PanelAdmin({ estaciones }) {
 
     const encabezados = [
       "Ranking",
-      "Localidad",
-      "Estacion Cercana",
+      "Localidad / Estacion",
+      "Codigo EMA",
       "Temperatura (C)",
       "Humedad (%)",
       "Viento (m/s)",
@@ -357,7 +318,7 @@ export default function PanelAdmin({ estaciones }) {
 
   return (
     <div style={{ textAlign: "left" }}>
-      {/* KPIs Regionales (siempre sobre datos reales) */}
+      {/* KPIs Regionales (sobre las 17 estaciones reales) */}
       <div
         style={{
           display: "grid",
@@ -367,19 +328,19 @@ export default function PanelAdmin({ estaciones }) {
         }}
       >
         <div style={cardKpiStyle("#dc2626")}>
-          <span style={kpiLabelStyle}>Ciudades Riesgo ALTO</span>
+          <span style={kpiLabelStyle}>Estaciones Riesgo ALTO</span>
           <strong style={{ fontSize: "1.8rem", color: "#dc2626" }}>
             {kpis.alto}
           </strong>
         </div>
         <div style={cardKpiStyle("#f59e0b")}>
-          <span style={kpiLabelStyle}>Ciudades Riesgo MEDIO</span>
+          <span style={kpiLabelStyle}>Estaciones Riesgo MEDIO</span>
           <strong style={{ fontSize: "1.8rem", color: "#d97706" }}>
             {kpis.medio}
           </strong>
         </div>
         <div style={cardKpiStyle("#16a34a")}>
-          <span style={kpiLabelStyle}>Ciudades Riesgo BAJO</span>
+          <span style={kpiLabelStyle}>Estaciones Riesgo BAJO</span>
           <strong style={{ fontSize: "1.8rem", color: "#16a34a" }}>
             {kpis.bajo}
           </strong>
@@ -396,7 +357,7 @@ export default function PanelAdmin({ estaciones }) {
         </div>
       </div>
 
-      {/* Calculadora de Escenarios Extremos (independiente de la tabla) */}
+      {/* Calculadora de Escenarios Extremos */}
       <div
         style={{
           padding: "16px",
@@ -456,7 +417,9 @@ export default function PanelAdmin({ estaciones }) {
           }}
         >
           <div>
-            <label style={labelStyle}>Localidad base</label>
+            <label style={labelStyle}>
+              Localidad base ({estaciones.length} disponibles)
+            </label>
             <select
               value={esPersonalizado ? "__EDITADO__" : ciudadSimulada}
               onChange={(e) => {
@@ -478,11 +441,13 @@ export default function PanelAdmin({ estaciones }) {
                   {ciudadSimulada} (editado)
                 </option>
               )}
-              {LOCALIDADES_VALPARAISO.map((loc) => (
-                <option key={loc.nombre} value={loc.nombre}>
-                  {loc.nombre}
-                </option>
-              ))}
+              {[...estaciones]
+                .sort((a, b) => a.zona.localeCompare(b.zona))
+                .map((est) => (
+                  <option key={est.id} value={est.zona}>
+                    {est.zona}
+                  </option>
+                ))}
             </select>
           </div>
 
@@ -561,7 +526,6 @@ export default function PanelAdmin({ estaciones }) {
           </button>
         </div>
 
-        {/* Resultado de la calculadora en esta misma sección */}
         {errorSim && (
           <p
             style={{
@@ -595,7 +559,7 @@ export default function PanelAdmin({ estaciones }) {
               <div style={{ fontWeight: "700", color: "#111827" }}>
                 {resultadoSim.localidad}{" "}
                 <span style={{ fontWeight: "400", color: "#6b7280" }}>
-                  (Estación: {resultadoSim.estacion})
+                  ({resultadoSim.estacion})
                 </span>
               </div>
               <div
@@ -698,7 +662,7 @@ export default function PanelAdmin({ estaciones }) {
             }}
           >
             {cargando
-              ? `Actualizando (${progreso}/${LOCALIDADES_VALPARAISO.length})...`
+              ? `Actualizando (${progreso}/${estaciones.length})...`
               : "Recargar tabla"}
           </button>
           <button
@@ -740,7 +704,7 @@ export default function PanelAdmin({ estaciones }) {
         </p>
       )}
 
-      {/* Tabla ordenada de mayor a menor probabilidad (fiel a datos reales) */}
+      {/* Tabla ordenada con las 17 estaciones reales */}
       <div
         style={{
           overflowX: "auto",
@@ -760,8 +724,8 @@ export default function PanelAdmin({ estaciones }) {
           <thead>
             <tr style={{ backgroundColor: "#f3f4f6", color: "#111827" }}>
               <th style={thStyle}>#</th>
-              <th style={thStyle}>Ciudad / Pueblo</th>
-              <th style={thStyle}>Estación Base</th>
+              <th style={thStyle}>Ciudad / Estación</th>
+              <th style={thStyle}>Código EMA</th>
               <th style={thStyle}>Temp (°C)</th>
               <th style={thStyle}>Hum (%)</th>
               <th style={thStyle}>Viento (m/s)</th>
@@ -791,8 +755,8 @@ export default function PanelAdmin({ estaciones }) {
                   colSpan="10"
                   style={{ padding: "24px", textAlign: "center" }}
                 >
-                  Evaluando localidades de Valparaíso ({progreso}/
-                  {LOCALIDADES_VALPARAISO.length})...
+                  Evaluando estaciones de Valparaíso ({progreso}/
+                  {estaciones.length})...
                 </td>
               </tr>
             ) : resultadosFiltrados.length === 0 ? (
@@ -801,7 +765,7 @@ export default function PanelAdmin({ estaciones }) {
                   colSpan="10"
                   style={{ padding: "24px", textAlign: "center" }}
                 >
-                  No hay localidades que coincidan con el filtro.
+                  No hay estaciones que coincidan con el filtro.
                 </td>
               </tr>
             ) : (

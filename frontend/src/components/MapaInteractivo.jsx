@@ -2,109 +2,6 @@ import React from "react";
 import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 
-// Catálogo de comunas, ciudades y pueblos de la Región de Valparaíso
-export const LOCALIDADES_VALPARAISO = [
-  { nombre: "Valparaíso", lat: -33.0472, lng: -71.6127 },
-  { nombre: "Viña del Mar", lat: -33.0245, lng: -71.5518 },
-  { nombre: "Concón", lat: -32.9248, lng: -71.5196 },
-  { nombre: "Quintero", lat: -32.7833, lng: -71.5333 },
-  { nombre: "Puchuncaví", lat: -32.7258, lng: -71.4150 },
-  { nombre: "Quilpué", lat: -33.0475, lng: -71.4425 },
-  { nombre: "Villa Alemana", lat: -33.0422, lng: -71.3733 },
-  { nombre: "Limache", lat: -33.0167, lng: -71.2667 },
-  { nombre: "Olmué", lat: -32.9953, lng: -71.1861 },
-  { nombre: "Casablanca", lat: -33.3208, lng: -71.4075 },
-  { nombre: "Algarrobo", lat: -33.3667, lng: -71.6667 },
-  { nombre: "El Quisco", lat: -33.3983, lng: -71.6967 },
-  { nombre: "El Tabo", lat: -33.4556, lng: -71.6653 },
-  { nombre: "Cartagena", lat: -33.5539, lng: -71.6075 },
-  { nombre: "San Antonio", lat: -33.5933, lng: -71.6217 },
-  { nombre: "Santo Domingo", lat: -33.6361, lng: -71.6289 },
-  { nombre: "Quillota", lat: -32.8833, lng: -71.2500 },
-  { nombre: "La Cruz", lat: -32.8267, lng: -71.2267 },
-  { nombre: "La Calera", lat: -32.7833, lng: -71.2000 },
-  { nombre: "Hijuelas", lat: -32.8000, lng: -71.1667 },
-  { nombre: "Nogales", lat: -32.7333, lng: -71.2000 },
-  { nombre: "Llay-Llay", lat: -32.8414, lng: -70.9564 },
-  { nombre: "Catemu", lat: -32.7806, lng: -70.9644 },
-  { nombre: "Panquehue", lat: -32.7667, lng: -70.8333 },
-  { nombre: "San Felipe", lat: -32.7500, lng: -70.7250 },
-  { nombre: "Santa María", lat: -32.7467, lng: -70.6583 },
-  { nombre: "Putaendo", lat: -32.6264, lng: -70.7167 },
-  { nombre: "Los Andes", lat: -32.8333, lng: -70.6000 },
-  { nombre: "San Esteban", lat: -32.8000, lng: -70.5833 },
-  { nombre: "Calle Larga", lat: -32.8583, lng: -70.6250 },
-  { nombre: "Rinconada", lat: -32.8389, lng: -70.6889 },
-  { nombre: "La Ligua", lat: -32.4500, lng: -71.2333 },
-  { nombre: "Cabildo", lat: -32.4250, lng: -71.0667 },
-  { nombre: "Papudo", lat: -32.5083, lng: -71.4458 },
-  { nombre: "Zapallar", lat: -32.5536, lng: -71.4592 },
-  { nombre: "Petorca", lat: -32.2500, lng: -70.9333 },
-];
-
-export function calcularDistanciaKm(lat1, lon1, lat2, lon2) {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
-}
-
-export function buscarEstacionMasCercana(lat, lng, estaciones) {
-  if (!estaciones || estaciones.length === 0) return null;
-  let masCercana = estaciones[0];
-  let menorDist = calcularDistanciaKm(
-    lat,
-    lng,
-    estaciones[0].latitud,
-    estaciones[0].longitud
-  );
-
-  for (let i = 1; i < estaciones.length; i++) {
-    const d = calcularDistanciaKm(
-      lat,
-      lng,
-      estaciones[i].latitud,
-      estaciones[i].longitud
-    );
-    if (d < menorDist) {
-      menorDist = d;
-      masCercana = estaciones[i];
-    }
-  }
-  return { estacion: masCercana, distanciaKm: menorDist };
-}
-
-function buscarLocalidadMasCercana(lat, lng) {
-  let masCercana = LOCALIDADES_VALPARAISO[0];
-  let menorDist = calcularDistanciaKm(
-    lat,
-    lng,
-    LOCALIDADES_VALPARAISO[0].lat,
-    LOCALIDADES_VALPARAISO[0].lng
-  );
-
-  for (let i = 1; i < LOCALIDADES_VALPARAISO.length; i++) {
-    const d = calcularDistanciaKm(
-      lat,
-      lng,
-      LOCALIDADES_VALPARAISO[i].lat,
-      LOCALIDADES_VALPARAISO[i].lng
-    );
-    if (d < menorDist) {
-      menorDist = d;
-      masCercana = LOCALIDADES_VALPARAISO[i];
-    }
-  }
-  return masCercana;
-}
-
 const colorPorRiesgo = (riesgo) => {
   if (riesgo === "ALTO") return "#dc2626";
   if (riesgo === "MEDIO") return "#f59e0b";
@@ -140,10 +37,11 @@ export default function MapaInteractivo({
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
 
-          {/* Marcadores de las estaciones meteorológicas oficiales */}
+          {/* Marcadores de las 17 estaciones meteorológicas oficiales */}
           {estaciones.map((est) => {
             const estaSeleccionada =
-              seleccionActual?.estacionCercana === est.zona;
+              seleccionActual?.estacionCercana === est.zona ||
+              seleccionActual?.localidad === est.zona;
 
             return (
               <CircleMarker
@@ -158,13 +56,9 @@ export default function MapaInteractivo({
                 }}
                 eventHandlers={{
                   click: () => {
-                    const localidad = buscarLocalidadMasCercana(
-                      est.latitud,
-                      est.longitud
-                    );
                     onSeleccion({
                       tipo: "estacion",
-                      localidad: localidad.nombre,
+                      localidad: est.zona,
                       estacionCercana: est.zona,
                       distanciaKm: 0,
                       temperatura: est.temperatura,
