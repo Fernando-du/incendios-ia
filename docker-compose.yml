@@ -43,6 +43,7 @@ services:
     command: uvicorn src.data_service:app --host 0.0.0.0 --port 8001
     environment:
       - DATABASE_URL=postgresql://admin:adminpassword@db:5432/riesgo_incendios
+      - JWT_SECRET=cambia_esta_clave_por_una_larga_y_segura_2026
     networks:
       - red-incendios
     security_opt:

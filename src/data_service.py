@@ -4,6 +4,11 @@ import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+import re
+from datetime import datetime, timedelta, timezone
+import bcrypt
+import jwt
+from pydantic import BaseModel
 
 import psycopg
 from fastapi import FastAPI, HTTPException
@@ -14,7 +19,8 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 ESTACIONES_CSV = BASE_DIR / "models" / "estaciones_valparaiso_riesgo.csv"
 CONAF_CSV = BASE_DIR / "models" / "conaf_valparaiso_historico.csv"
 DATABASE_URL = os.getenv("DATABASE_URL")
-
+JWT_SECRET = os.getenv("JWT_SECRET", "clave_desarrollo_local_valparaiso")
+JWT_ALGORITHM = "HS256"
 
 def validar_rango(nombre: str, valor: float) -> None:
     rangos = {
@@ -51,6 +57,7 @@ def inicializar_base_datos():
             )
         """)
 
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS conaf_valparaiso (
                 fecha DATE PRIMARY KEY,
@@ -71,6 +78,15 @@ def inicializar_base_datos():
                 probabilidades JSONB NOT NULL,
                 modelo TEXT NOT NULL,
                 fecha_prediccion TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS usuarios (
+                id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                nombre TEXT NOT NULL,
+                correo TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                fecha_creacion TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         """)
 
@@ -153,8 +169,8 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost", "http://127.0.0.1"],
-    allow_methods=["GET"],
-    allow_headers=["Content-Type"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 Instrumentator(
@@ -242,3 +258,121 @@ def obtener_historico_conaf():
             status_code=503,
             detail="Error al consultar historial CONAF en PostgreSQL.",
         ) from error
+class RegistroRequest(BaseModel):
+    nombre: str
+    correo: str
+    password: str
+
+
+class LoginRequest(BaseModel):
+    correo: str
+    password: str
+
+
+def crear_token_jwt(usuario_id: int, nombre: str, correo: str) -> str:
+    payload = {
+        "sub": str(usuario_id),
+        "nombre": nombre,
+        "correo": correo,
+        "exp": datetime.now(timezone.utc) + timedelta(hours=24),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+@app.post("/api/v1/auth/registro", status_code=201)
+def registrar_usuario(datos: RegistroRequest):
+    if not DATABASE_URL:
+        raise HTTPException(status_code=503, detail="DATABASE_URL no configurada.")
+
+    nombre = datos.nombre.strip()
+    correo = datos.correo.strip().lower()
+    password = datos.password
+
+    if len(nombre) < 2 or len(nombre) > 40:
+        raise HTTPException(
+            status_code=400,
+            detail="El nombre debe tener entre 2 y 40 caracteres.",
+        )
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", correo):
+        raise HTTPException(status_code=400, detail="Ingresa un correo electrónico válido.")
+    if len(password) < 8:
+        raise HTTPException(
+            status_code=400,
+            detail="La contraseña debe tener al menos 8 caracteres.",
+        )
+
+    password_hash = bcrypt.hashpw(
+        password.encode("utf-8"), bcrypt.gensalt()
+    ).decode("utf-8")
+
+    try:
+        with psycopg.connect(DATABASE_URL, connect_timeout=5) as conn:
+            fila = conn.execute(
+                """
+                INSERT INTO usuarios (nombre, correo, password_hash)
+                VALUES (%s, %s, %s)
+                RETURNING id, nombre, correo
+                """,
+                (nombre, correo, password_hash),
+            ).fetchone()
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(
+            status_code=409,
+            detail="No se pudo completar el registro. Verifica tus datos.",
+        )
+    except psycopg.Error as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Error al registrar el usuario en la base de datos.",
+        ) from error
+
+    token = crear_token_jwt(fila[0], fila[1], fila[2])
+    return {
+        "mensaje": "Usuario registrado correctamente.",
+        "token": token,
+        "usuario": {"id": fila[0], "nombre": fila[1], "correo": fila[2]},
+    }
+
+
+@app.post("/api/v1/auth/login")
+def iniciar_sesion(datos: LoginRequest):
+    if not DATABASE_URL:
+        raise HTTPException(status_code=503, detail="DATABASE_URL no configurada.")
+
+    correo = datos.correo.strip().lower()
+    password = datos.password
+    error_generico = "Credenciales incorrectas. Verifica tu correo o contraseña."
+
+    try:
+        with psycopg.connect(DATABASE_URL, connect_timeout=5) as conn:
+            fila = conn.execute(
+                """
+                SELECT id, nombre, correo, password_hash
+                FROM usuarios
+                WHERE correo = %s
+                """,
+                (correo,),
+            ).fetchone()
+    except psycopg.Error as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Error al verificar credenciales.",
+        ) from error
+
+    if not fila:
+        raise HTTPException(status_code=401, detail=error_generico)
+
+    password_valido = bcrypt.checkpw(
+        password.encode("utf-8"),
+        fila[3].encode("utf-8"),
+    )
+
+    if not password_valido:
+        raise HTTPException(status_code=401, detail=error_generico)
+
+    token = crear_token_jwt(fila[0], fila[1], fila[2])
+    return {
+        "mensaje": "Inicio de sesión exitoso.",
+        "token": token,
+        "usuario": {"id": fila[0], "nombre": fila[1], "correo": fila[2]},
+    }

@@ -7,3 +7,5 @@ joblib
 psycopg[binary]
 python-multipart
 prometheus-fastapi-instrumentator
+bcrypt
+PyJWT

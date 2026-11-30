@@ -146,7 +146,6 @@ function ClickHandler({ estaciones, onLocationSelected }) {
           pinLongitud: e.latlng.lng,
         });
       } else {
-        // Respaldo inmediato si la API de estaciones aún está respondiendo
         onLocationSelected({
           tipo: "localidad",
           localidad: localidad.nombre,
@@ -178,14 +177,15 @@ export default function MapaInteractivo({
   const centroValparaiso = [-33.0472, -71.6127];
 
   return (
-    <div style={{ textAlign: "left" }}>
+    <div style={{ textAlign: "left", width: "100%" }}>
       <div
         style={{
-          height: "440px",
+          height: "clamp(300px, 55vh, 440px)",
           width: "100%",
           borderRadius: "8px",
           overflow: "hidden",
           border: "1px solid #d1d5db",
+          boxSizing: "border-box",
         }}
       >
         <MapContainer
@@ -270,13 +270,12 @@ export default function MapaInteractivo({
         </MapContainer>
       </div>
 
-      {/* Leyenda en dos filas */}
+      {/* Leyenda responsive */}
       <div
         style={{
-          display: "grid",
-          gridTemplateColumns: "max-content 1fr",
-          rowGap: "10px",
-          columnGap: "16px",
+          display: "flex",
+          flexWrap: "wrap",
+          gap: "10px 18px",
           marginTop: "12px",
           fontSize: "0.85rem",
           color: "#4b5563",
@@ -295,7 +294,7 @@ export default function MapaInteractivo({
       </div>
 
       {/* Enlace al repositorio GitHub */}
-      <div style={{ marginTop: "16px" }}>
+      <div style={{ marginTop: "14px", wordBreak: "break-all" }}>
         <a
           href="https://github.com/Fernando-du/incendios-ia"
           target="_blank"

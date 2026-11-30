@@ -139,11 +139,13 @@ export default function DashboardPredictor({
   return (
     <div
       style={{
-        padding: "20px",
+        padding: "clamp(14px, 3vw, 22px)",
         border: "1px solid #d1d5db",
         borderRadius: "8px",
         backgroundColor: "#f9fafb",
         textAlign: "left",
+        boxSizing: "border-box",
+        width: "100%",
       }}
     >
       <h3
@@ -152,7 +154,7 @@ export default function DashboardPredictor({
           marginBottom: "14px",
           color: "#111827",
           textAlign: "center",
-          fontSize: "1.2rem",
+          fontSize: "clamp(1.05rem, 2.5vw, 1.2rem)",
         }}
       >
         Calculadora Meteorológica de Peligro
@@ -174,11 +176,12 @@ export default function DashboardPredictor({
           onChange={manejarCambioSelect}
           style={{
             width: "100%",
-            padding: "9px",
+            padding: "10px",
             borderRadius: "6px",
             border: "1px solid #cbd5e1",
             backgroundColor: "white",
             fontSize: "0.95rem",
+            boxSizing: "border-box",
           }}
         >
           <option value="">
@@ -200,6 +203,7 @@ export default function DashboardPredictor({
           fontSize: "0.95rem",
           marginBottom: "16px",
           textAlign: "center",
+          wordBreak: "break-word",
         }}
       >
         <p style={{ margin: "0 0 4px 0" }}>
@@ -215,18 +219,18 @@ export default function DashboardPredictor({
         )}
       </div>
 
-      {/* Inputs apilados verticalmente con nombres completos */}
+      {/* Inputs en grilla responsive */}
       <div
         style={{
-          display: "flex",
-          flexDirection: "column",
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
           gap: "12px",
           marginBottom: "20px",
-          maxWidth: "240px",
+          width: "100%",
         }}
       >
         <div>
-          <label style={labelInputStyle}>Velocidad del viento en m/s</label>
+          <label style={labelInputStyle}>Velocidad del viento (m/s)</label>
           <input
             type="number"
             step="0.01"
@@ -237,7 +241,7 @@ export default function DashboardPredictor({
           />
         </div>
         <div>
-          <label style={labelInputStyle}>Humedad relativa en %</label>
+          <label style={labelInputStyle}>Humedad relativa (%)</label>
           <input
             type="number"
             step="0.01"
@@ -248,7 +252,7 @@ export default function DashboardPredictor({
           />
         </div>
         <div>
-          <label style={labelInputStyle}>Temperatura media en °C</label>
+          <label style={labelInputStyle}>Temperatura media (°C)</label>
           <input
             type="number"
             step="0.01"
@@ -269,7 +273,7 @@ export default function DashboardPredictor({
           color: "white",
           border: "none",
           borderRadius: "6px",
-          cursor: "pointer",
+          cursor: cargando ? "not-allowed" : "pointer",
           width: "100%",
           fontWeight: "600",
           fontSize: "1rem",
@@ -279,7 +283,15 @@ export default function DashboardPredictor({
       </button>
 
       {error && (
-        <p style={{ color: "#dc2626", marginTop: "14px", fontWeight: "500" }}>
+        <p
+          style={{
+            color: "#dc2626",
+            marginTop: "14px",
+            fontWeight: "500",
+            fontSize: "0.9rem",
+            textAlign: "center",
+          }}
+        >
           {error}
         </p>
       )}
@@ -313,16 +325,24 @@ export default function DashboardPredictor({
               margin: "6px 0 14px 0",
               padding: 0,
               listStyle: "none",
+              display: "flex",
+              justifyContent: "center",
+              flexWrap: "wrap",
+              gap: "14px",
+              fontSize: "0.92rem",
             }}
           >
             <li>
-              BAJO: {((resultado.probabilidades.BAJO || 0) * 100).toFixed(1)}%
+              <strong>BAJO:</strong>{" "}
+              {((resultado.probabilidades.BAJO || 0) * 100).toFixed(1)}%
             </li>
             <li>
-              MEDIO: {((resultado.probabilidades.MEDIO || 0) * 100).toFixed(1)}%
+              <strong>MEDIO:</strong>{" "}
+              {((resultado.probabilidades.MEDIO || 0) * 100).toFixed(1)}%
             </li>
             <li>
-              ALTO: {((resultado.probabilidades.ALTO || 0) * 100).toFixed(1)}%
+              <strong>ALTO:</strong>{" "}
+              {((resultado.probabilidades.ALTO || 0) * 100).toFixed(1)}%
             </li>
           </ul>
           <small style={{ color: "#6b7280" }}>Modelo: {resultado.modelo}</small>
@@ -334,7 +354,7 @@ export default function DashboardPredictor({
 
 const labelInputStyle = {
   display: "block",
-  fontSize: "0.85rem",
+  fontSize: "0.84rem",
   fontWeight: "600",
   marginBottom: "4px",
   color: "#374151",
@@ -342,9 +362,10 @@ const labelInputStyle = {
 
 const inputStyle = {
   width: "100%",
-  padding: "8px",
+  padding: "9px 10px",
   borderRadius: "6px",
   border: "1px solid #cbd5e1",
   boxSizing: "border-box",
   fontSize: "0.95rem",
+  backgroundColor: "#ffffff",
 };
