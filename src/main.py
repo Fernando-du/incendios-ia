@@ -1,9 +1,11 @@
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 
 import joblib
 import pandas as pd
+import pika
 import psycopg
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,6 +17,8 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 MODEL_PATH = BASE_DIR / "models" / "modelo_riesgo_valparaiso.joblib"
 META_PATH = BASE_DIR / "models" / "metadatos_modelo_valparaiso.json"
 DATABASE_URL = os.getenv("DATABASE_URL")
+RABBITMQ_URL = os.getenv("RABBITMQ_URL", "amqp://admin:adminpassword@rabbitmq:5672/")
+QUEUE_NAME = "eventos_riesgo_incendios"
 
 app = FastAPI(
     title="API de Riesgo de Incendios Forestales - Valparaíso",
@@ -24,12 +28,11 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost", "http://127.0.0.1"],
+    allow_origins=["http://localhost", "http://localhost:8081", "http://127.0.0.1"],
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
 
-# Exponer métricas reales (/metrics): RPS y histogramas de latencia (P50, P95, P99)
 Instrumentator(
     should_group_status_codes=False,
     excluded_handlers=["/metrics", "/health"],
@@ -48,6 +51,26 @@ class DatosRiesgo(BaseModel):
     temperatura: float = Field(ge=-20, le=55, description="Temperatura media (°C)")
     humedad: float = Field(ge=0, le=100, description="Humedad relativa (%)")
     viento: float = Field(ge=0, le=100, description="Velocidad del viento (m/s)")
+
+
+def publicar_evento_prediccion(evento: dict) -> bool:
+    try:
+        params = pika.URLParameters(RABBITMQ_URL)
+        params.socket_timeout = 3
+        connection = pika.BlockingConnection(params)
+        channel = connection.channel()
+        channel.queue_declare(queue=QUEUE_NAME, durable=True)
+        channel.basic_publish(
+            exchange="",
+            routing_key=QUEUE_NAME,
+            body=json.dumps(evento),
+            properties=pika.BasicProperties(delivery_mode=2),
+        )
+        connection.close()
+        return True
+    except Exception as exc:
+        print(f"[RabbitMQ Producer] Error al publicar en {QUEUE_NAME}: {exc}")
+        return False
 
 
 @app.on_event("startup")
@@ -102,7 +125,23 @@ def predecir_riesgo(datos: DatosRiesgo):
 
         nombre_modelo = "SVC Lineal C=5.0 (EMAS / CONAF Valparaíso)"
 
-        if DATABASE_URL:
+        evento = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "zona": datos.zona,
+            "riesgo": riesgo,
+            "probabilidades": probs_dict,
+            "modelo": nombre_modelo,
+            "factores": {
+                "TEMP_MED": datos.temperatura,
+                "HUMEDAD_REL": datos.humedad,
+                "VEL_VIENTO": datos.viento,
+            },
+        }
+
+        publicado = publicar_evento_prediccion(evento)
+
+        # Fallback directo a BD solo si el broker no está accesible
+        if not publicado and DATABASE_URL:
             try:
                 with psycopg.connect(DATABASE_URL, connect_timeout=5) as conn:
                     conn.execute(
@@ -130,6 +169,7 @@ def predecir_riesgo(datos: DatosRiesgo):
                 "VEL_VIENTO": datos.viento,
             },
             "modelo": nombre_modelo,
+            "evento_encolado": publicado,
         }
 
     except Exception as error:

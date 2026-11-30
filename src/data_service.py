@@ -1,19 +1,22 @@
 import csv
+import json
 import math
 import os
-from contextlib import asynccontextmanager
-from datetime import datetime, timezone
-from pathlib import Path
 import re
+import threading
+import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
 import bcrypt
 import jwt
-from pydantic import BaseModel
-
+import pika
 import psycopg
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_fastapi_instrumentator import Instrumentator
+from pydantic import BaseModel
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 ESTACIONES_CSV = BASE_DIR / "models" / "estaciones_valparaiso_riesgo.csv"
@@ -21,6 +24,9 @@ CONAF_CSV = BASE_DIR / "models" / "conaf_valparaiso_historico.csv"
 DATABASE_URL = os.getenv("DATABASE_URL")
 JWT_SECRET = os.getenv("JWT_SECRET", "clave_desarrollo_local_valparaiso")
 JWT_ALGORITHM = "HS256"
+RABBITMQ_URL = os.getenv("RABBITMQ_URL", "amqp://admin:adminpassword@rabbitmq:5672/")
+QUEUE_NAME = "eventos_riesgo_incendios"
+
 
 def validar_rango(nombre: str, valor: float) -> None:
     rangos = {
@@ -57,7 +63,6 @@ def inicializar_base_datos():
             )
         """)
 
-
         conn.execute("""
             CREATE TABLE IF NOT EXISTS conaf_valparaiso (
                 fecha DATE PRIMARY KEY,
@@ -80,6 +85,7 @@ def inicializar_base_datos():
                 fecha_prediccion TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         """)
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS usuarios (
                 id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -90,7 +96,6 @@ def inicializar_base_datos():
             )
         """)
 
-        # Cargar automáticamente las 17 estaciones de Valparaíso si la tabla está vacía
         total_est = conn.execute("SELECT COUNT(*) FROM estaciones_valparaiso").fetchone()[0]
         if total_est == 0 and ESTACIONES_CSV.exists():
             with open(ESTACIONES_CSV, "r", encoding="utf-8-sig") as f:
@@ -123,7 +128,6 @@ def inicializar_base_datos():
                     filas_est,
                 )
 
-        # Cargar automáticamente el historial de 90 días de CONAF Valparaíso
         total_conaf = conn.execute("SELECT COUNT(*) FROM conaf_valparaiso").fetchone()[0]
         if total_conaf == 0 and CONAF_CSV.exists():
             with open(CONAF_CSV, "r", encoding="utf-8-sig") as f:
@@ -153,9 +157,54 @@ def inicializar_base_datos():
                 )
 
 
+def _procesar_mensaje_riesgo(ch, method, properties, body):
+    try:
+        evento = json.loads(body.decode("utf-8"))
+        if DATABASE_URL:
+            with psycopg.connect(DATABASE_URL, connect_timeout=5) as conn:
+                conn.execute(
+                    """
+                    INSERT INTO predicciones (zona, riesgo, probabilidades, modelo)
+                    VALUES (%s, %s, %s::jsonb, %s)
+                    """,
+                    (
+                        evento["zona"],
+                        evento["riesgo"],
+                        json.dumps(evento["probabilidades"]),
+                        evento["modelo"],
+                    ),
+                )
+        print(f"[RabbitMQ Consumer] Predicción persistida desde cola: zona={evento.get('zona')} riesgo={evento.get('riesgo')}")
+        ch.basic_ack(delivery_tag=method.delivery_tag)
+    except Exception as exc:
+        print(f"[RabbitMQ Consumer] Error procesando mensaje: {exc}")
+        ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
+
+
+def _consumidor_rabbitmq():
+    while True:
+        try:
+            params = pika.URLParameters(RABBITMQ_URL)
+            connection = pika.BlockingConnection(params)
+            channel = connection.channel()
+            channel.queue_declare(queue=QUEUE_NAME, durable=True)
+            channel.basic_qos(prefetch_count=1)
+            channel.basic_consume(
+                queue=QUEUE_NAME,
+                on_message_callback=_procesar_mensaje_riesgo,
+            )
+            print(f"[RabbitMQ Consumer] Escuchando cola '{QUEUE_NAME}'...")
+            channel.start_consuming()
+        except Exception as exc:
+            print(f"[RabbitMQ Consumer] Reconectando en 5s ({exc})...")
+            time.sleep(5)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     inicializar_base_datos()
+    hilo_consumidor = threading.Thread(target=_consumidor_rabbitmq, daemon=True)
+    hilo_consumidor.start()
     yield
 
 
@@ -168,7 +217,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost", "http://127.0.0.1"],
+    allow_origins=["http://localhost", "http://localhost:8081", "http://127.0.0.1"],
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type", "Authorization"],
 )
@@ -258,6 +307,8 @@ def obtener_historico_conaf():
             status_code=503,
             detail="Error al consultar historial CONAF en PostgreSQL.",
         ) from error
+
+
 class RegistroRequest(BaseModel):
     nombre: str
     correo: str

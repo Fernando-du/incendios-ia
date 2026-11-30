@@ -19,6 +19,24 @@ services:
       timeout: 5s
       retries: 5
 
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: adminpassword
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    networks:
+      - red-incendios
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   api-riesgo:
     build:
       context: .
@@ -26,12 +44,15 @@ services:
     command: uvicorn src.main:app --host 0.0.0.0 --port 8000
     environment:
       - DATABASE_URL=postgresql://admin:adminpassword@db:5432/riesgo_incendios
+      - RABBITMQ_URL=amqp://admin:adminpassword@rabbitmq:5672/
     networks:
       - red-incendios
     security_opt:
       - no-new-privileges:true
     depends_on:
       db:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
 
   api-datos:
@@ -42,12 +63,15 @@ services:
     environment:
       - DATABASE_URL=postgresql://admin:adminpassword@db:5432/riesgo_incendios
       - JWT_SECRET=cambia_esta_clave_por_una_larga_y_segura_2026
+      - RABBITMQ_URL=amqp://admin:adminpassword@rabbitmq:5672/
     networks:
       - red-incendios
     security_opt:
       - no-new-privileges:true
     depends_on:
       db:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
 
   frontend-nginx:
