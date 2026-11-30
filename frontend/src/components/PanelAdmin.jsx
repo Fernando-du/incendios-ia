@@ -4,7 +4,20 @@ import {
   buscarEstacionMasCercana,
 } from "./MapaInteractivo";
 
+const esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const fetchConReintento = async (url, options, maxReintentos = 3) => {
+  for (let intento = 0; intento <= maxReintentos; intento++) {
+    const respuesta = await fetch(url, options);
+    if (respuesta.status !== 503 || intento === maxReintentos) {
+      return respuesta;
+    }
+    await esperar(500 * (intento + 1));
+  }
+};
+
 export default function PanelAdmin({ estaciones }) {
+  // Estado de la tabla principal (siempre fiel a los datos reales)
   const [resultados, setResultados] = useState([]);
   const [cargando, setCargando] = useState(false);
   const [progreso, setProgreso] = useState(0);
@@ -15,18 +28,70 @@ export default function PanelAdmin({ estaciones }) {
   const [busqueda, setBusqueda] = useState("");
   const [filtroRiesgo, setFiltroRiesgo] = useState("TODOS");
 
-  // Simulador de escenario extremo (ajustes globales)
-  const [ajusteTemp, setAjusteTemp] = useState(0);
-  const [ajusteHumedad, setAjusteHumedad] = useState(0);
-  const [ajusteViento, setAjusteViento] = useState(0);
+  // Estado independiente de la calculadora de escenarios extremos
+  const [ciudadSimulada, setCiudadSimulada] = useState(
+    LOCALIDADES_VALPARAISO[0]?.nombre || ""
+  );
+  const [esPersonalizado, setEsPersonalizado] = useState(false);
+  const [simTemp, setSimTemp] = useState(15.78);
+  const [simHumedad, setSimHumedad] = useState(54.02);
+  const [simViento, setSimViento] = useState(1.62);
+  const [calculandoSim, setCalculandoSim] = useState(false);
+  const [errorSim, setErrorSim] = useState(null);
+  const [resultadoSim, setResultadoSim] = useState(null);
 
   const sinEstaciones = !estaciones || estaciones.length === 0;
 
-  const evaluarTodasLasCiudades = async (
-    dTemp = ajusteTemp,
-    dHum = ajusteHumedad,
-    dViento = ajusteViento
-  ) => {
+  const obtenerBaseLocalidad = (nombreCiudad) => {
+    const loc =
+      LOCALIDADES_VALPARAISO.find((l) => l.nombre === nombreCiudad) ||
+      LOCALIDADES_VALPARAISO[0];
+
+    if (!loc || sinEstaciones) {
+      return {
+        loc,
+        estacion: "Respaldo",
+        temperatura: 15.78,
+        humedad: 54.02,
+        viento: 1.62,
+      };
+    }
+
+    const resEst = buscarEstacionMasCercana(loc.lat, loc.lng, estaciones);
+    return {
+      loc,
+      estacion: resEst ? resEst.estacion.zona : "Respaldo",
+      temperatura: resEst
+        ? Number(Number(resEst.estacion.temperatura).toFixed(2))
+        : 15.78,
+      humedad: resEst
+        ? Number(Number(resEst.estacion.humedad).toFixed(2))
+        : 54.02,
+      viento: resEst
+        ? Number(Number(resEst.estacion.viento).toFixed(2))
+        : 1.62,
+    };
+  };
+
+  const cargarValoresLocalidad = (nombreCiudad) => {
+    const base = obtenerBaseLocalidad(nombreCiudad);
+    setCiudadSimulada(nombreCiudad);
+    setEsPersonalizado(false);
+    setSimTemp(base.temperatura);
+    setSimHumedad(base.humedad);
+    setSimViento(base.viento);
+    setResultadoSim(null);
+    setErrorSim(null);
+  };
+
+  // Rellenar sliders automáticamente cuando cargan las estaciones
+  useEffect(() => {
+    if (!sinEstaciones && ciudadSimulada) {
+      cargarValoresLocalidad(ciudadSimulada);
+    }
+  }, [estaciones]);
+
+  const evaluarTodasLasCiudades = async () => {
     if (sinEstaciones) return;
 
     setCargando(true);
@@ -35,7 +100,7 @@ export default function PanelAdmin({ estaciones }) {
 
     const lista = [];
     const errores = [];
-    const tamanoLote = 4;
+    const tamanoLote = 2;
 
     try {
       for (let i = 0; i < LOCALIDADES_VALPARAISO.length; i += tamanoLote) {
@@ -49,20 +114,20 @@ export default function PanelAdmin({ estaciones }) {
               estaciones
             );
 
-            const baseTemp = resEst ? Number(resEst.estacion.temperatura) : 15.78;
-            const baseHum = resEst ? Number(resEst.estacion.humedad) : 54.02;
-            const baseViento = resEst ? Number(resEst.estacion.viento) : 1.62;
+            const temperatura = resEst
+              ? Number(Number(resEst.estacion.temperatura).toFixed(2))
+              : 15.78;
+            const humedad = resEst
+              ? Number(Number(resEst.estacion.humedad).toFixed(2))
+              : 54.02;
+            const viento = resEst
+              ? Number(Number(resEst.estacion.viento).toFixed(2))
+              : 1.62;
             const nombreEstacion = resEst ? resEst.estacion.zona : "Respaldo";
             const distanciaKm = resEst ? resEst.distanciaKm : 0;
 
-            const temperatura = Number((baseTemp + dTemp).toFixed(2));
-            const humedad = Number(
-              Math.min(100, Math.max(0, baseHum + dHum)).toFixed(2)
-            );
-            const viento = Number(Math.max(0, baseViento + dViento).toFixed(2));
-
             try {
-              const respuesta = await fetch("/api/v1/riesgo", {
+              const respuesta = await fetchConReintento("/api/v1/riesgo", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -111,9 +176,12 @@ export default function PanelAdmin({ estaciones }) {
         setProgreso(
           Math.min(i + tamanoLote, LOCALIDADES_VALPARAISO.length)
         );
+
+        if (i + tamanoLote < LOCALIDADES_VALPARAISO.length) {
+          await esperar(250);
+        }
       }
 
-      // Ordenar de probabilidad ALTO más alta a más baja (desempate por MEDIO)
       lista.sort((a, b) => {
         if (b.probAlto !== a.probAlto) return b.probAlto - a.probAlto;
         return b.probMedio - a.probMedio;
@@ -138,9 +206,88 @@ export default function PanelAdmin({ estaciones }) {
 
   useEffect(() => {
     if (estaciones && estaciones.length > 0) {
-      evaluarTodasLasCiudades(0, 0, 0);
+      evaluarTodasLasCiudades();
     }
   }, [estaciones]);
+
+  // Calculadora de escenario extremo (no modifica la tabla principal)
+  const calcularEscenario = async (
+    temp = simTemp,
+    hum = simHumedad,
+    viento = simViento,
+    nombreCiudad = ciudadSimulada
+  ) => {
+    if (sinEstaciones) return;
+
+    const base = obtenerBaseLocalidad(nombreCiudad);
+    if (!base.loc) return;
+
+    setCalculandoSim(true);
+    setErrorSim(null);
+
+    try {
+      const temperatura = Number(Number(temp).toFixed(2));
+      const humedad = Number(Math.min(100, Math.max(0, hum)).toFixed(2));
+      const vientoFinal = Number(Math.max(0, viento).toFixed(2));
+
+      const respuesta = await fetchConReintento("/api/v1/riesgo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          zona: base.loc.nombre,
+          temperatura,
+          humedad,
+          viento: vientoFinal,
+        }),
+      });
+
+      if (!respuesta.ok) {
+        throw new Error(`HTTP ${respuesta.status}`);
+      }
+
+      const data = await respuesta.json();
+      setResultadoSim({
+        localidad: base.loc.nombre,
+        estacion: base.estacion,
+        baseTemp: base.temperatura,
+        baseHum: base.humedad,
+        baseViento: base.viento,
+        temperatura,
+        humedad,
+        viento: vientoFinal,
+        riesgo: data.riesgo,
+        probAlto: (data.probabilidades?.ALTO || 0) * 100,
+        probMedio: (data.probabilidades?.MEDIO || 0) * 100,
+        probBajo: (data.probabilidades?.BAJO || 0) * 100,
+      });
+    } catch (err) {
+      setErrorSim(`No se pudo calcular el escenario (${err.message}).`);
+    } finally {
+      setCalculandoSim(false);
+    }
+  };
+
+  const aplicarOlaDeCalor = () => {
+    const base = obtenerBaseLocalidad(ciudadSimulada);
+    const nuevaTemp = Number(Math.min(50, base.temperatura + 6).toFixed(2));
+    const nuevaHum = Number(Math.max(0, base.humedad - 15).toFixed(2));
+    const nuevoViento = Number(Math.min(30, base.viento + 5).toFixed(2));
+
+    setEsPersonalizado(true);
+    setSimTemp(nuevaTemp);
+    setSimHumedad(nuevaHum);
+    setSimViento(nuevoViento);
+    calcularEscenario(nuevaTemp, nuevaHum, nuevoViento, ciudadSimulada);
+  };
+
+  const restablecerSimulador = () => {
+    setEsPersonalizado(true);
+    setSimTemp(0);
+    setSimHumedad(0);
+    setSimViento(0);
+    setResultadoSim(null);
+    setErrorSim(null);
+  };
 
   const kpis = useMemo(() => {
     const alto = resultados.filter((r) => r.riesgo === "ALTO").length;
@@ -208,23 +355,9 @@ export default function PanelAdmin({ estaciones }) {
     URL.revokeObjectURL(url);
   };
 
-  const aplicarEscenarioRapido = (t, h, v) => {
-    setAjusteTemp(t);
-    setAjusteHumedad(h);
-    setAjusteViento(v);
-    evaluarTodasLasCiudades(t, h, v);
-  };
-
-  const restablecerValores = () => {
-    setAjusteTemp(0);
-    setAjusteHumedad(0);
-    setAjusteViento(0);
-    evaluarTodasLasCiudades(0, 0, 0);
-  };
-
   return (
     <div style={{ textAlign: "left" }}>
-      {/* KPIs Regionales */}
+      {/* KPIs Regionales (siempre sobre datos reales) */}
       <div
         style={{
           display: "grid",
@@ -263,7 +396,7 @@ export default function PanelAdmin({ estaciones }) {
         </div>
       </div>
 
-      {/* Simulador de Escenarios Extremos */}
+      {/* Calculadora de Escenarios Extremos (independiente de la tabla) */}
       <div
         style={{
           padding: "16px",
@@ -284,27 +417,29 @@ export default function PanelAdmin({ estaciones }) {
           }}
         >
           <h3 style={{ margin: 0, fontSize: "1.05rem", color: "#111827" }}>
-            Simulador Regional de Escenarios Extremos
+            Simulador Regional de Escenarios Extremos (Calculadora)
           </h3>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
             <button
-              onClick={restablecerValores}
-              disabled={cargando || sinEstaciones}
+              onClick={restablecerSimulador}
+              disabled={calculandoSim || sinEstaciones}
               style={{
                 ...btnSecundarioStyle,
-                cursor: cargando || sinEstaciones ? "not-allowed" : "pointer",
-                opacity: cargando || sinEstaciones ? 0.6 : 1,
+                cursor:
+                  calculandoSim || sinEstaciones ? "not-allowed" : "pointer",
+                opacity: calculandoSim || sinEstaciones ? 0.6 : 1,
               }}
             >
-              Restablecer valores
+              Restablecer
             </button>
             <button
-              onClick={() => aplicarEscenarioRapido(6, -15, 5)}
-              disabled={cargando || sinEstaciones}
+              onClick={aplicarOlaDeCalor}
+              disabled={calculandoSim || sinEstaciones}
               style={{
                 ...btnAlertaStyle,
-                cursor: cargando || sinEstaciones ? "not-allowed" : "pointer",
-                opacity: cargando || sinEstaciones ? 0.6 : 1,
+                cursor:
+                  calculandoSim || sinEstaciones ? "not-allowed" : "pointer",
+                opacity: calculandoSim || sinEstaciones ? 0.6 : 1,
               }}
             >
               Simular Ola de Calor (+6°C / -15% Hum / +5 m/s)
@@ -315,65 +450,101 @@ export default function PanelAdmin({ estaciones }) {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
             gap: "14px",
             alignItems: "end",
           }}
         >
           <div>
-            <label style={labelStyle}>
-              Ajuste Temperatura:{" "}
-              <strong>{ajusteTemp > 0 ? `+${ajusteTemp}` : ajusteTemp} °C</strong>
-            </label>
-            <input
-              type="range"
-              min="-10"
-              max="15"
-              step="1"
-              value={ajusteTemp}
-              onChange={(e) => setAjusteTemp(Number(e.target.value))}
-              style={{ width: "100%" }}
-            />
+            <label style={labelStyle}>Localidad base</label>
+            <select
+              value={esPersonalizado ? "__EDITADO__" : ciudadSimulada}
+              onChange={(e) => {
+                if (e.target.value !== "__EDITADO__") {
+                  cargarValoresLocalidad(e.target.value);
+                }
+              }}
+              style={{
+                width: "100%",
+                padding: "8px 10px",
+                borderRadius: "6px",
+                border: "1px solid #cbd5e1",
+                backgroundColor: "#ffffff",
+                fontSize: "0.9rem",
+              }}
+            >
+              {esPersonalizado && (
+                <option value="__EDITADO__">
+                  {ciudadSimulada} (editado)
+                </option>
+              )}
+              {LOCALIDADES_VALPARAISO.map((loc) => (
+                <option key={loc.nombre} value={loc.nombre}>
+                  {loc.nombre}
+                </option>
+              ))}
+            </select>
           </div>
+
           <div>
             <label style={labelStyle}>
-              Ajuste Humedad:{" "}
-              <strong>
-                {ajusteHumedad > 0 ? `+${ajusteHumedad}` : ajusteHumedad} %
-              </strong>
-            </label>
-            <input
-              type="range"
-              min="-40"
-              max="30"
-              step="5"
-              value={ajusteHumedad}
-              onChange={(e) => setAjusteHumedad(Number(e.target.value))}
-              style={{ width: "100%" }}
-            />
-          </div>
-          <div>
-            <label style={labelStyle}>
-              Ajuste Viento:{" "}
-              <strong>
-                {ajusteViento > 0 ? `+${ajusteViento}` : ajusteViento} m/s
-              </strong>
+              Temperatura: <strong>{simTemp} °C</strong>
             </label>
             <input
               type="range"
               min="-5"
-              max="15"
-              step="1"
-              value={ajusteViento}
-              onChange={(e) => setAjusteViento(Number(e.target.value))}
+              max="50"
+              step="0.5"
+              value={simTemp}
+              onChange={(e) => {
+                setSimTemp(Number(e.target.value));
+                setEsPersonalizado(true);
+              }}
               style={{ width: "100%" }}
             />
           </div>
+
+          <div>
+            <label style={labelStyle}>
+              Humedad: <strong>{simHumedad} %</strong>
+            </label>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value={simHumedad}
+              onChange={(e) => {
+                setSimHumedad(Number(e.target.value));
+                setEsPersonalizado(true);
+              }}
+              style={{ width: "100%" }}
+            />
+          </div>
+
+          <div>
+            <label style={labelStyle}>
+              Viento: <strong>{simViento} m/s</strong>
+            </label>
+            <input
+              type="range"
+              min="0"
+              max="30"
+              step="0.5"
+              value={simViento}
+              onChange={(e) => {
+                setSimViento(Number(e.target.value));
+                setEsPersonalizado(true);
+              }}
+              style={{ width: "100%" }}
+            />
+          </div>
+
           <button
             onClick={() =>
-              evaluarTodasLasCiudades(ajusteTemp, ajusteHumedad, ajusteViento)
+              calcularEscenario(simTemp, simHumedad, simViento, ciudadSimulada)
             }
-            disabled={cargando || sinEstaciones}
+            disabled={calculandoSim || sinEstaciones}
             style={{
               padding: "9px 16px",
               backgroundColor: "#1d4ed8",
@@ -381,15 +552,87 @@ export default function PanelAdmin({ estaciones }) {
               border: "none",
               borderRadius: "6px",
               fontWeight: "600",
-              cursor: cargando || sinEstaciones ? "not-allowed" : "pointer",
-              opacity: cargando || sinEstaciones ? 0.6 : 1,
+              cursor:
+                calculandoSim || sinEstaciones ? "not-allowed" : "pointer",
+              opacity: calculandoSim || sinEstaciones ? 0.6 : 1,
             }}
           >
-            {cargando
-              ? `Evaluando (${progreso}/${LOCALIDADES_VALPARAISO.length})...`
-              : "Recalcular Región"}
+            {calculandoSim ? "Calculando..." : "Calcular Escenario"}
           </button>
         </div>
+
+        {/* Resultado de la calculadora en esta misma sección */}
+        {errorSim && (
+          <p
+            style={{
+              color: "#dc2626",
+              fontWeight: "600",
+              marginTop: "12px",
+              marginBottom: 0,
+              fontSize: "0.9rem",
+            }}
+          >
+            {errorSim}
+          </p>
+        )}
+
+        {resultadoSim && (
+          <div
+            style={{
+              marginTop: "14px",
+              padding: "12px 14px",
+              backgroundColor: "#ffffff",
+              border: "1px solid #cbd5e1",
+              borderRadius: "8px",
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "12px",
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: "700", color: "#111827" }}>
+                {resultadoSim.localidad}{" "}
+                <span style={{ fontWeight: "400", color: "#6b7280" }}>
+                  (Estación: {resultadoSim.estacion})
+                </span>
+              </div>
+              <div
+                style={{
+                  fontSize: "0.86rem",
+                  color: "#374151",
+                  marginTop: "4px",
+                }}
+              >
+                Temp: <strong>{resultadoSim.temperatura} °C</strong> (base{" "}
+                {resultadoSim.baseTemp}) · Hum:{" "}
+                <strong>{resultadoSim.humedad}%</strong> (base{" "}
+                {resultadoSim.baseHum}%) · Viento:{" "}
+                <strong>{resultadoSim.viento} m/s</strong> (base{" "}
+                {resultadoSim.baseViento})
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "14px",
+                flexWrap: "wrap",
+              }}
+            >
+              <span style={badgeRiesgoStyle(resultadoSim.riesgo)}>
+                Riesgo {resultadoSim.riesgo}
+              </span>
+              <span style={{ fontSize: "0.88rem", color: "#111827" }}>
+                ALTO: <strong>{resultadoSim.probAlto.toFixed(1)}%</strong> ·
+                MEDIO: <strong>{resultadoSim.probMedio.toFixed(1)}%</strong> ·
+                BAJO: <strong>{resultadoSim.probBajo.toFixed(1)}%</strong>
+              </span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Barra de herramientas de la tabla */}
@@ -445,6 +688,20 @@ export default function PanelAdmin({ estaciones }) {
             </small>
           )}
           <button
+            onClick={evaluarTodasLasCiudades}
+            disabled={cargando || sinEstaciones}
+            style={{
+              ...btnSecundarioStyle,
+              padding: "8px 12px",
+              cursor: cargando || sinEstaciones ? "not-allowed" : "pointer",
+              opacity: cargando || sinEstaciones ? 0.6 : 1,
+            }}
+          >
+            {cargando
+              ? `Actualizando (${progreso}/${LOCALIDADES_VALPARAISO.length})...`
+              : "Recargar tabla"}
+          </button>
+          <button
             onClick={exportarCSV}
             disabled={resultadosFiltrados.length === 0}
             style={{
@@ -483,7 +740,7 @@ export default function PanelAdmin({ estaciones }) {
         </p>
       )}
 
-      {/* Tabla ordenada de mayor a menor probabilidad */}
+      {/* Tabla ordenada de mayor a menor probabilidad (fiel a datos reales) */}
       <div
         style={{
           overflowX: "auto",
@@ -519,7 +776,11 @@ export default function PanelAdmin({ estaciones }) {
               <tr>
                 <td
                   colSpan="10"
-                  style={{ padding: "24px", textAlign: "center", color: "#6b7280" }}
+                  style={{
+                    padding: "24px",
+                    textAlign: "center",
+                    color: "#6b7280",
+                  }}
                 >
                   Cargando estaciones meteorológicas de Valparaíso...
                 </td>
