@@ -1,56 +1,56 @@
-
-
-```markdown
 # Sistema Predictivo de Riesgo de Incendios Forestales (Región de Valparaíso)
 
-Sistema full-stack modular impulsado por Machine Learning diseñado para evaluar el nivel de peligro meteorológico de ignición y propagación de incendios forestales (`BAJO`, `MEDIO`, `ALTO`) en la Región de Valparaíso, Chile, integrando datos de estaciones meteorológicas automáticas y registros históricos oficiales de CONAF.
+Sistema full-stack modular impulsado por Machine Learning diseñado para evaluar en tiempo real el nivel de peligro meteorológico de ignición y propagación de incendios forestales (`BAJO`, `MEDIO`, `ALTO`) en la Región de Valparaíso, Chile, integrando datos de 17 estaciones meteorológicas automáticas oficiales (EMAS) y 90 días de registros históricos de CONAF.
 
 ---
 
 ## Arquitectura del Sistema
 
-El proyecto está diseñado bajo una arquitectura de microservicios contenerizados y orquestados, compuesta por los siguientes módulos:
+El proyecto está diseñado bajo una arquitectura de **8 microservicios contenerizados** y orquestados bajo un patrón orientado a eventos:
 
-- **Frontend:** React 19 + Vite 8 con interfaz interactiva basada en Leaflet para la visualización geográfica de las estaciones de Valparaíso, análisis histórico y calculadora meteorológica.
-- **API de Riesgo (IA):** FastAPI (Python 3.11) que expone el pipeline de Machine Learning (`StandardScaler` + `SVC` lineal, $C=5.0$) serializado en `modelo_riesgo_valparaiso.joblib` para predecir niveles de riesgo (`BAJO`, `MEDIO`, `ALTO`) y sus probabilidades posteriores.
-- **API de Datos:** FastAPI (Python 3.11) encargada de la ingesta, procesamiento y consulta de datos meteorológicos georreferenciados e historial regional de CONAF.
-- **Base de Datos:** PostgreSQL 15 para el almacenamiento relacional de registros, estaciones e historial de predicciones.
-- **Proxy Inverso y Servidor Web:** Nginx actuando como API Gateway y servidor de archivos estáticos del frontend.
-- **Orquestación y CI/CD:** Docker Compose, Kubernetes (K8s) y GitHub Actions.
+- **Frontend y API Gateway (`frontend-nginx`):** React 19 + Vite 8 con interfaz interactiva basada en Leaflet/OpenStreetMap, servido mediante Nginx con *rate limiting*, cabeceras OWASP y resolución DNS dinámica.
+- **API de Riesgo (`api-riesgo`):** FastAPI (Python 3.11) *stateless* que valida entradas con Pydantic y ejecuta el pipeline de Machine Learning (`StandardScaler` + `SVC` lineal, $C=5.0$) serializado en `modelo_riesgo_valparaiso.joblib` para predecir niveles de riesgo y probabilidades calibradas.
+- **API de Datos y Seguridad (`api-datos`):** FastAPI (Python 3.11) encargada de la autenticación JWT, control de acceso por roles (`Operador` y `Administrador`), consulta de estaciones/CONAF y consumo asíncrono desde RabbitMQ.
+- **Bus de Mensajería (`rabbitmq`):** RabbitMQ 3.13 con cola durable (`eventos_riesgo_incendios`) que desacopla la inferencia en tiempo real de la persistencia en disco.
+- **Base de Datos (`db`):** PostgreSQL 15 Alpine con volumen persistente para estaciones, registros históricos CONAF, historial de predicciones y usuarios.
+- **Observabilidad (`prometheus`, `grafana`, `cadvisor`):** Recolección de métricas de contenedores a nivel de kernel y endpoints `/metrics` en tiempo real.
 
 ```text
-              +-----------------------------------+
-              |      Usuario (Navegador Web)      |
-              +-----------------------------------+
-                                |
-                                v (HTTP / Port 80)
-              +-----------------------------------+
-              |         Nginx Proxy Inverso       |
-              +-----------------------------------+
-                    /           |           \
-                   /            |            \
-                  v             v             v
-      +---------------+  +--------------+  +--------------+
-      | Frontend React|  |  API Riesgo  |  |  API Datos   |
-      | (Vite Static) |  | (Modelo IA)  |  |  (FastAPI)   |
-      +---------------+  +--------------+  +--------------+
-                                                  |
-                                                  v
-                                           +--------------+
-                                           | PostgreSQL 15|
-                                           +--------------+
-
+                  +-----------------------------------+
+                  |      Usuario (Navegador Web)      |
+                  +-----------------------------------+
+                                    |
+                                    v (HTTP / Port 8081)
+                  +-----------------------------------+
+                  |       Nginx (Gateway / Proxy)     |
+                  +-----------------------------------+
+                        /           |           \
+                       /            |            \
+                      v             v             v
+          +---------------+  +--------------+  +--------------+
+          | Frontend React|  |  API Riesgo  |  |  API Datos   |
+          | (Vite Static) |  | (SVC Lineal) |  | (JWT / CRUD) |
+          +---------------+  +--------------+  +--------------+
+                                    |                 ^   |
+                                    v                 |   |
+                             +--------------+         |   |
+                             | RabbitMQ 3.13|---------+   |
+                             | (Cola AMQP)  |             |
+                             +--------------+             v
+                                                   +--------------+
+                                                   | PostgreSQL 15|
+                                                   +--------------+
 ```
 
 ---
 
 ## Tecnologías Utilizadas
 
-* **Lenguajes:** JavaScript (ES6+), Python 3.11, SQL.
-* **Frontend:** React 19, Vite 8, Leaflet / React-Leaflet, CSS3 / Flexbox / Grid.
-* **Backend y Ciencia de Datos:** FastAPI, Uvicorn, Pandas, NumPy, Scikit-learn, Joblib, SQLAlchemy.
-* **Base de Datos:** PostgreSQL 15.
-* **DevOps e Infraestructura:** Docker, Docker Compose, Nginx, GitHub Actions (CI/CD), Kubernetes (K8s).
+- **Lenguajes:** JavaScript (ES6+), Python 3.11, SQL.
+- **Frontend:** React 19, Vite 8, Leaflet / React-Leaflet, CSS3.
+- **Backend y Ciencia de Datos:** FastAPI, Uvicorn, Pydantic, Pandas, NumPy, Scikit-learn, Joblib, Psycopg, PyJWT.
+- **Persistencia y Mensajería:** PostgreSQL 15, RabbitMQ 3.13 (AMQP).
+- **Observabilidad y DevOps:** Prometheus, Grafana, cAdvisor, Docker, Docker Compose, Nginx, GitHub Actions (CI/CD), Kubernetes (K8s).
 
 ---
 
@@ -63,48 +63,44 @@ incendios-ia/
 │       └── ci.yml                          # Pipeline de Integración Continua (GitHub Actions)
 ├── k8s/                                    # Manifiestos de despliegue para Kubernetes
 │   ├── apis.yaml                           # Deployments y Services para API Riesgo y API Datos
-│   ├── db.yaml                             # Deployment y Service para PostgreSQL
+│   ├── db.yaml                             # Deployment, PVC y Service para PostgreSQL
 │   └── frontend.yaml                       # Deployment y Service (LoadBalancer) para el Frontend
 ├── frontend/                               # Aplicación de React + Vite
 │   ├── src/
-│   │   ├── components/
-│   │   │   ├── DashboardPredictor.jsx      # Formulario de calculadora meteorológica y panel de riesgo
-│   │   │   └── MapaInteractivo.jsx         # Mapa interactivo Leaflet (estaciones y selección por pin)
-│   │   ├── App.jsx                         # Orquestador visual principal
+│   │   ├── components/                     # Vistas de Login/Registro, Mapa, Calculadora y Panel Admin
+│   │   ├── App.jsx                         # Orquestador visual y control de rutas por rol
 │   │   └── main.jsx
 │   ├── Dockerfile                          # Multi-stage build (Node + Nginx)
-│   ├── nginx.conf                          # Configuración de proxy para producción
+│   ├── nginx.conf                          # Configuración de Gateway, Rate Limiting y OWASP
 │   └── package.json
-├── src/                                    # Código fuente de las APIs en Python
-├── entrenamiento_modelo.ipynb              # Pipeline completo de auditoría, EDA y entrenamiento del modelo
+├── src/                                    # Código fuente de las APIs (api-riesgo y api-datos)
+├── entrenamiento_modelo.ipynb              # Pipeline reproducible de auditoría, EDA y entrenamiento
 ├── modelo_riesgo_valparaiso.joblib         # Pipeline entrenado serializado (StandardScaler + SVC Lineal)
 ├── estaciones_valparaiso_riesgo.csv        # Dataset georreferenciado de las 17 estaciones de Valparaíso
-├── conaf_valparaiso_historico.csv          # Serie histórica trimestral limpia de incendios (CONAF)
+├── conaf_valparaiso_historico.csv          # Serie histórica limpia de incendios (90 días CONAF)
 ├── metadatos_modelo_valparaiso.json        # Trazabilidad técnica, hiperparámetros y métricas del modelo
-├── docker-compose.yml                      # Orquestación de desarrollo y producción local
-├── Dockerfile.api                          # Imagen base para las APIs en FastAPI
+├── test_10_pasos.ps1                       # Suite automatizada de validación integral (10 pruebas)
+├── docker-compose.yml                      # Orquestación de los 8 servicios
+├── Dockerfile.api                          # Imagen base Python Slim para las APIs FastAPI
 ├── requirements.txt                        # Dependencias de Python
 └── README.md                               # Documentación del proyecto
-
 ```
 
 ---
 
 ## Pipeline de Entrenamiento del Modelo de IA
 
-El repositorio ya incluye los artefactos listos para producción generados por el notebook `entrenamiento_modelo.ipynb` (`modelo_riesgo_valparaiso.joblib`, `estaciones_valparaiso_riesgo.csv`, `conaf_valparaiso_historico.csv` y `metadatos_modelo_valparaiso.json`), por lo que no es obligatorio reentrenar el modelo para levantar la aplicación.
+El repositorio incluye los artefactos serializados listos para operar (`modelo_riesgo_valparaiso.joblib`, `estaciones_valparaiso_riesgo.csv`, `conaf_valparaiso_historico.csv` y `metadatos_modelo_valparaiso.json`), por lo que no es necesario reentrenar para levantar el sistema.
 
-En caso de incorporar nuevos cortes meteorológicos o actualizar el entrenamiento, se debe ejecutar el flujo completo de 15 etapas contenido en `entrenamiento_modelo.ipynb`:
+Para actualizar el modelo con nuevos registros, ejecute `entrenamiento_modelo.ipynb`:
 
-1. **Preparación del entorno Python:**
+1. **Instalación de dependencias:**
 ```bash
 pip install -r requirements.txt
-
 ```
 
-
-2. **Ejecución del notebook:**
-Abrir `entrenamiento_modelo.ipynb` en Jupyter o VS Code y ejecutar todas las celdas secuencialmente (`Run All`). El pipeline realizará el filtrado geográfico para la Región de Valparaíso, la auditoría de completitud de sensores (aislando las 17 estaciones con registros meteorológicos completos), la construcción del índice físico de peligro de ignición, la validación cruzada estratificada (`StratifiedKFold`) y la exportación actualizada de los 4 artefactos de producción en la raíz del proyecto (o en la ruta configurada para la API de Riesgo).
+2. **Ejecución secuencial (`Run All`):**
+El notebook ejecuta un flujo estructurado en 7 etapas: auditoría y filtrado de estaciones oficiales (aislando las 17 estaciones con sensores físicos completos), integración con CONAF, selección estadística de los 3 predictores clave (`TEMP_MED`, `HUMEDAD_REL`, `VEL_VIENTO`), validación cruzada estratificada (`StratifiedKFold`) con `GridSearchCV` para el clasificador **SVC Lineal (`C=5.0`)** y exportación de artefactos.
 
 ---
 
@@ -112,83 +108,66 @@ Abrir `entrenamiento_modelo.ipynb` en Jupyter o VS Code y ejecutar todas las cel
 
 ### Prerrequisitos
 
-* Docker Desktop instalado y en ejecución.
-* Git.
+- Docker Desktop instalado y en ejecución.
+- Git.
 
 ### 1. Clonar el Repositorio
 
 ```bash
-git clone [https://github.com/TU_USUARIO/incendios-ia.git](https://github.com/TU_USUARIO/incendios-ia.git)
+git clone https://github.com/Fernando-du/incendios-ia.git
 cd incendios-ia
-
 ```
 
 ### 2. Despliegue con Docker Compose (Recomendado)
 
-Para construir las imágenes y levantar todo el stack tecnológico en contenedores aislados (asegurando que los archivos `modelo_riesgo_valparaiso.joblib`, `estaciones_valparaiso_riesgo.csv` y `conaf_valparaiso_historico.csv` estén presentes en el directorio mapeado por las APIs):
+Para construir las imágenes y levantar los 8 servicios orquestados:
 
 ```bash
-docker compose up --build -d frontend-nginx
-
+docker compose up --build -d
 ```
 
-Una vez completada la construcción, abre el navegador web e ingresa a:
-`http://localhost`
+Una vez iniciados los contenedores, accede a los servicios desde el navegador:
+- **Aplicación Web (Gateway Nginx):** `http://localhost:8081`
+- **Swagger UI — API Riesgo:** `http://localhost:8000/docs`
+- **Swagger UI — API Datos:** `http://localhost:8001/docs`
+- **RabbitMQ Management:** `http://localhost:15672`
+- **Prometheus:** `http://localhost:9090`
+- **Grafana:** `http://localhost:3000`
 
-### 3. Verificar el Estado de los Contenedores
+### 3. Verificar Estado y Ejecutar Suite de Pruebas
 
 ```bash
 docker compose ps
-
+./test_10_pasos.ps1
 ```
 
 ---
 
 ## Despliegue en Kubernetes (K8s)
 
-El proyecto cuenta con manifiestos listos para entornos K8s locales (Minikube / Docker Desktop K8s) o clústeres en la nube (GKE, EKS, AKS).
-
-Para aplicar las configuraciones en un clúster activo:
+El proyecto cuenta con manifiestos listos para clústeres K8s locales (Docker Desktop / Minikube) bajo el namespace `incendios-ia`:
 
 ```bash
 kubectl apply -f k8s/
-
-```
-
-Para verificar los pods y servicios desplegados:
-
-```bash
-kubectl get pods
-kubectl get services
-
+kubectl get pods -n incendios-ia
+kubectl get services -n incendios-ia
 ```
 
 ---
 
 ## Pipeline de Integración Continua (CI/CD)
 
-El flujo de trabajo configurado en `.github/workflows/ci.yml` ejecuta las siguientes acciones automáticas ante cada `push` o `pull_request` a las ramas `main` o `master`:
+El flujo configurado en `.github/workflows/ci.yml` ejecuta automáticamente ante cada `push` o `pull_request` a `main` o `master`:
 
-1. Checkout automático del código fuente y artefactos del modelo.
-2. Configuración del motor Docker Buildx.
-3. Construcción de imágenes Docker multi-contenedor (`docker compose build`).
-4. Verificación de inicio y salud de los servicios (`docker compose up -d`).
+1. Checkout del código fuente y artefactos del modelo.
+2. Configuración de Docker Buildx.
+3. Construcción de imágenes multi-contenedor (`docker compose build`).
+4. Levantamiento y verificación de salud de los servicios (`docker compose up -d`).
 
 ---
 
 ## Uso de la Aplicación
 
-1. **Exploración del Dashboard Regional:** Visualiza las estadísticas históricas trimestrales de incendios forestales reportadas por CONAF en la Región de Valparaíso (`conaf_valparaiso_historico.csv`) y el estado meteorológico de las 17 estaciones automáticas activas.
-2. **Selección en el Mapa Interactivo:** Haz clic sobre cualquiera de las estaciones georreferenciadas o selecciona un punto mediante pin dentro de la Región de Valparaíso para cargar su ubicación y condiciones ambientales.
-3. **Calculadora Meteorológica:** Ingresa o ajusta los tres parámetros físicos requeridos por el modelo:
-* **Temperatura Media (`TEMP_MED`, °C)**
-* **Humedad Relativa (`HUMEDAD_REL`, %)**
-* **Velocidad del Viento (`VEL_VIENTO`, m/s)**
-
-
-4. **Cálculo de Riesgo:** Presiona el botón **"Calcular Riesgo"** para consultar la API de Riesgo.
-5. **Resultado:** La interfaz desplegará la clasificación estimada (`BAJO`, `MEDIO` o `ALTO`) junto con la distribución de probabilidades calculada por el modelo `SVC` lineal.
-
-```
-
-```
+1. **Acceso y Autenticación (JWT):** Ingresa a `http://localhost:8081` e inicia sesión (o registra una cuenta nueva). El backend asigna automáticamente la vista según el rol del usuario (`Operador` o `Administrador`).
+2. **Vista Operador (Mapa y Predictor):** Explora las 17 estaciones meteorológicas oficiales georreferenciadas en la Región de Valparaíso (codificadas por color según su peligro) y selecciona cualquier localidad para consultar en tiempo real sus variables oficiales (`TEMP_MED`, `HUMEDAD_REL`, `VEL_VIENTO`) y el diagnóstico probabilístico del modelo **SVC Lineal**.
+3. **Vista Administrador (Panel Regional y Simulador):** Accede al ranking ordenado de las 17 estaciones, filtra por localidad o nivel de riesgo, utiliza el **Simulador de Escenarios Extremos** (ajustando variables manualmente o simulando olas de calor) y exporta reportes filtrados en formato **CSV**.
